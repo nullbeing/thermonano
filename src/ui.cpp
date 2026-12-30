@@ -30,9 +30,9 @@ constexpr uint16_t kAccentHi = rgb565(190, 255, 246);
 constexpr uint16_t kGreen = rgb565(96, 255, 170);
 constexpr uint16_t kAmber = rgb565(255, 193, 77);
 constexpr uint16_t kRed = rgb565(255, 86, 76);
-constexpr uint16_t kText = rgb565(220, 250, 244);
-constexpr uint16_t kDim = rgb565(112, 160, 156);
-constexpr uint16_t kDim2 = rgb565(62, 102, 100);
+constexpr uint16_t kText = rgb565(232, 252, 248);
+constexpr uint16_t kDim = rgb565(164, 212, 206);
+constexpr uint16_t kDim2 = rgb565(126, 172, 168);
 constexpr uint16_t kWhite = rgb565(245, 255, 252);
 
 int textWidth(const TtfText& font, const std::string& s) {
@@ -132,17 +132,17 @@ int ThermoUI::paletteCount() { return 8; }
 bool ThermoUI::loadFonts(const std::vector<std::string>& dirs) {
     bool ok = true;
     ok &= loadFont(font_small_, dirs, kMediumNames,
-                   sizeof(kMediumNames) / sizeof(kMediumNames[0]), 8);
-    ok &= loadFont(font_body_, dirs, kMediumNames,
                    sizeof(kMediumNames) / sizeof(kMediumNames[0]), 9);
+    ok &= loadFont(font_body_, dirs, kMediumNames,
+                   sizeof(kMediumNames) / sizeof(kMediumNames[0]), 10);
     ok &= loadFont(font_bold9_, dirs, kBoldNames,
-                   sizeof(kBoldNames) / sizeof(kBoldNames[0]), 9);
+                   sizeof(kBoldNames) / sizeof(kBoldNames[0]), 10);
     ok &= loadFont(font_bold10_, dirs, kBoldNames,
                    sizeof(kBoldNames) / sizeof(kBoldNames[0]), 10);
     ok &= loadFont(font_title_, dirs, kBoldNames,
-                   sizeof(kBoldNames) / sizeof(kBoldNames[0]), 11);
+                   sizeof(kBoldNames) / sizeof(kBoldNames[0]), 12);
     ok &= loadFont(font_big_, dirs, kBoldNames,
-                   sizeof(kBoldNames) / sizeof(kBoldNames[0]), 26);
+                   sizeof(kBoldNames) / sizeof(kBoldNames[0]), 28);
     if (!ok) {
         std::fprintf(stderr, "thermonano: one or more fonts failed to load\n");
     }
@@ -416,11 +416,11 @@ void ThermoUI::drawMarkers(Canvas& canvas, const UiState& s, int x, int y,
                a.y + a.h > b.y;
     };
     auto boxAt = [](int lx, int ly, int lw) {
-        return Box{lx - 1, ly - 8, lw + 2, 11};
+        return Box{lx - 1, ly - 9, lw + 2, 12};
     };
     auto clampPos = [&](int& lx, int& ly, int lw) {
         lx = std::clamp(lx, x + 2, x + w - lw - 2);
-        ly = std::clamp(ly, y + 9, y + h - 4);
+        ly = std::clamp(ly, y + 10, y + h - 4);
     };
 
     // Centre label: prefer just below-right of the crosshair.
@@ -501,30 +501,31 @@ void ThermoUI::drawHelp(Canvas& canvas, const UiState& s) const {
     }
     canvas.hline(x + 12, x + w - 13, y + 106, kGridDim);
     drawText(canvas, font_small_, x + 12, y + 119,
-             "DIFF+ : TEMPORAL DIFF + MEDIAN + BILATERAL + SOBEL", kAccent,
-             230);
+             "DIFF+: TEMPORAL DIFF + MEDIAN + BILATERAL + SOBEL", kAccent,
+             255);
     drawText(canvas, font_small_, x + 12, y + 129,
-             "DIFF : TEMP+MEDIAN  EDGE : BILATERAL+SOBEL  RAW : OFF", kDim);
+             "DIFF: TEMP+MEDIAN  EDGE: BILATERAL+SOBEL  RAW: OFF", kDim);
     (void)s;
 }
 
 void ThermoUI::drawNoSensor(Canvas& canvas, const UiState& s) {
-    const int x = 24;
-    const int y = 40;
-    const int w = 272;
-    const int h = 88;
-    canvas.fillRect(x, y, w, h, kPanel);
+    const int x = 18;
+    const int y = 28;
+    const int w = 284;
+    const int h = 112;
+    canvas.fillRect(x, y, w, h, kPanelHi);
     canvas.hline(x, x + w - 1, y, kRed);
     canvas.hline(x, x + w - 1, y + h - 1, kRed);
     canvas.vline(x, y, y + h - 1, kRed);
     canvas.vline(x + w - 1, y, y + h - 1, kRed);
-    drawTextCenter(canvas, font_title_, kW / 2, y + 22,
+    drawTextCenter(canvas, font_title_, kW / 2, y + 26,
                    "MLX90640 NOT DETECTED", kAmber);
-    drawTextCenter(canvas, font_small_, kW / 2, y + 41,
-                   "CHECK ext_5v_out  /  I2C-1 @ 0x33", kText);
+    canvas.hline(x + 24, x + w - 25, y + 37, kGrid);
+    drawTextCenter(canvas, font_body_, kW / 2, y + 55,
+                   "CHECK ext_5v_out / I2C-1 @ 0x33", kText);
     std::string err = s.sensor_error.empty() ? "retrying..." : s.sensor_error;
-    drawTextCenter(canvas, font_small_, kW / 2, y + 56, err, kDim, 220);
-    drawTextCenter(canvas, font_small_, kW / 2, y + 72,
+    drawTextCenter(canvas, font_small_, kW / 2, y + 74, err, kDim);
+    drawTextCenter(canvas, font_small_, kW / 2, y + 94,
                    "RETRYING EVERY SECOND", kDim2);
 }
 
@@ -610,13 +611,13 @@ void ThermoUI::render(Canvas& canvas, const UiState& s) {
     canvas.pixel(11, 10, kAmber);
     drawText(canvas, font_title_, 20, 13, "THERMO NANO", kWhite);
     const int title_w = textWidth(font_title_, "THERMO NANO");
-    drawText(canvas, font_small_, 20 + title_w + 5, 12, "// MLX90640", kDim);
+    drawText(canvas, font_small_, 20 + title_w + 5, 13, "MLX90640", kDim);
 
     // Top-right sensor, rate, battery and clock.
     const uint16_t link_color = s.sensor_ready ? kGreen : kRed;
-    canvas.filledCircle(166, 9, 2, link_color, 0.85f);
-    canvas.pixel(166, 9, kWhite);
-    drawText(canvas, font_small_, 173, 13, "0x33",
+    canvas.filledCircle(160, 9, 2, link_color, 0.85f);
+    canvas.pixel(160, 9, kWhite);
+    drawText(canvas, font_small_, 167, 13, "0x33",
              s.sensor_ready ? kDim : kRed);
     char buf[64];
     if (s.sensor_ready && s.fps > 0.05f) {
@@ -624,12 +625,12 @@ void ThermoUI::render(Canvas& canvas, const UiState& s) {
     } else {
         std::snprintf(buf, sizeof(buf), "--Hz");
     }
-    drawText(canvas, font_small_, 200, 13, buf, s.sensor_ready ? kDim : kDim2);
+    drawText(canvas, font_small_, 193, 13, buf, s.sensor_ready ? kDim : kDim2);
 
     const std::string clock = s.clock;
     const int clock_w = textWidth(font_small_, clock);
     const int clock_x = 316 - clock_w;
-    drawText(canvas, font_small_, clock_x, 13, clock, kText, 225);
+    drawText(canvas, font_small_, clock_x, 13, clock, kText, 255);
     const std::string pct =
         s.battery >= 0 ? std::to_string(s.battery) + "%" : "--";
     const int pct_w = textWidth(font_small_, pct);
@@ -649,6 +650,15 @@ void ThermoUI::render(Canvas& canvas, const UiState& s) {
     if (s.battery >= 0) {
         const int fill = std::clamp(s.battery, 0, 100) * 9 / 100;
         if (fill > 0) canvas.fillRect(icon_x + 1, by + 1, fill, 5, bcol);
+    }
+
+    if (!s.sensor_ready) {
+        drawNoSensor(canvas, s);
+        drawText(canvas, font_small_, 5, 165,
+                 "H HELP  D FILTER  N PAL  A RANGE  F FREEZE  M FULL  ESC EXIT",
+                 kDim2);
+        if (s.help) drawHelp(canvas, s);
+        return;
     }
 
     // Thermal image frame.
@@ -680,10 +690,6 @@ void ThermoUI::render(Canvas& canvas, const UiState& s) {
     corner(ix + iw - 1, iy, -1, 1);
     corner(ix, iy + ih - 1, 1, -1);
     corner(ix + iw - 1, iy + ih - 1, -1, -1);
-
-    if (!s.sensor_ready) {
-        drawNoSensor(canvas, s);
-    }
 
     // Right telemetry panel.
     const int xl = 195;
