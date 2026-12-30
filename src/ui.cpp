@@ -61,6 +61,17 @@ struct ColorStop {
     uint8_t r, g, b;
 };
 
+void drawTextOutline(Canvas& c, const TtfText& font, int x, int baseline,
+                     const std::string& s, uint16_t color,
+                     uint16_t outline = kBgTop) {
+    static const int dx[8] = {-1, 1, 0, 0, -1, 1, -1, 1};
+    static const int dy[8] = {0, 0, -1, 1, -1, -1, 1, 1};
+    for (int i = 0; i < 8; ++i) {
+        drawText(c, font, x + dx[i], baseline + dy[i], s, outline, 235);
+    }
+    drawText(c, font, x, baseline, s, color, 255);
+}
+
 uint16_t colorAt(const ColorStop* stops, int n, float t) {
     t = std::clamp(t, 0.0f, 1.0f);
     if (t <= stops[0].t) return rgb565(stops[0].r, stops[0].g, stops[0].b);
@@ -281,28 +292,19 @@ void ThermoUI::drawMarkers(Canvas& canvas, const UiState& s, int x, int y,
         x + static_cast<int>((s.max_x + 0.5f) * static_cast<float>(w) / kCols);
     int max_py =
         y + static_cast<int>((s.max_y + 0.5f) * static_cast<float>(h) / kRows);
-    int min_px =
-        x + static_cast<int>((s.min_x + 0.5f) * static_cast<float>(w) / kCols);
-    int min_py =
-        y + static_cast<int>((s.min_y + 0.5f) * static_cast<float>(h) / kRows);
     max_px = std::clamp(max_px, x + 6, x + w - 7);
     max_py = std::clamp(max_py, y + 6, y + h - 7);
-    min_px = std::clamp(min_px, x + 6, x + w - 7);
-    min_py = std::clamp(min_py, y + 6, y + h - 7);
-
     canvas.blendRing(max_px, max_py, 5, kAmber, 0.95f);
     canvas.blendRing(max_px, max_py, 6, kAmber, 0.35f);
     canvas.blendPixel(max_px, max_py, kWhite, 0.95f);
-    canvas.blendRing(min_px, min_py, 5, kAccent, 0.90f);
-    canvas.blendPixel(min_px, min_py, kAccentHi, 0.95f);
 
-    // Dynamic max/min temperature labels next to their markers.
+    // Transparent labels: centre temperature and maximum temperature only.
+    char ctext[24];
     char htext[24];
-    char ltext[24];
+    std::snprintf(ctext, sizeof(ctext), "%.1f°C", s.center_c);
     std::snprintf(htext, sizeof(htext), "%.1f°C", s.max_c);
-    std::snprintf(ltext, sizeof(ltext), "%.1f°C", s.min_c);
+    const int clw = textWidth(font_small_, ctext);
     const int hlw = textWidth(font_small_, htext);
-    const int llw = textWidth(font_small_, ltext);
 
     struct Box {
         int x, y, w, h;
@@ -312,43 +314,46 @@ void ThermoUI::drawMarkers(Canvas& canvas, const UiState& s, int x, int y,
                a.y + a.h > b.y;
     };
     auto boxAt = [](int lx, int ly, int lw) {
-        return Box{lx - 2, ly - 8, lw + 4, 11};
+        return Box{lx - 1, ly - 8, lw + 2, 11};
     };
-    auto place = [&](int px, int py, int lw, bool prefer_above,
-                     const Box* avoid, int& out_x, int& out_y) -> bool {
-        for (int i = 0; i < 2; ++i) {
-            const bool above = (i == 0) ? prefer_above : !prefer_above;
-            const int ly = above ? py - 10 : py + 17;
-            int lx = px - lw / 2;
-            lx = std::clamp(lx, x + 2, x + w - lw - 2);
-            const int cly = std::clamp(ly, y + 9, y + h - 4);
-            const Box b = boxAt(lx, cly, lw);
-            if (avoid != nullptr && overlaps(b, *avoid)) continue;
-            out_x = lx;
-            out_y = cly;
-            return true;
+    auto clampPos = [&](int& lx, int& ly, int lw) {
+        lx = std::clamp(lx, x + 2, x + w - lw - 2);
+        ly = std::clamp(ly, y + 9, y + h - 4);
+    };
+
+    // Centre label: prefer just below-right of the crosshair.
+    int clx = cx + 8;
+    int cly = cy + 18;
+    clampPos(clx, cly, clw);
+    const Box center_box = boxAt(clx, cly, clw);
+
+    // Max label: try above the hot marker, below, right, left.
+    const int cand_x[4] = {max_px - hlw / 2, max_px - hlw / 2,
+                           max_px + 8, max_px - hlw - 8};
+    const int cand_y[4] = {max_py - 10, max_py + 17, max_py + 4, max_py + 4};
+    int hlx = max_px - hlw / 2;
+    int hly = max_py - 10;
+    bool found = false;
+    for (int i = 0; i < 4; ++i) {
+        int lx = cand_x[i];
+        int ly = cand_y[i];
+        clampPos(lx, ly, hlw);
+        const Box b = boxAt(lx, ly, hlw);
+        if (!overlaps(b, center_box)) {
+            hlx = lx;
+            hly = ly;
+            found = true;
+            break;
         }
-        return false;
-    };
-    auto drawLabel = [&](int lx, int ly, int lw, const char* text,
-                         uint16_t color) {
-        canvas.blendRect(lx - 2, ly - 8, lw + 4, 11, kBgTop, 0.78f);
-        canvas.hline(lx - 2, lx + lw + 1, ly + 3, color);
-        drawText(canvas, font_small_, lx, ly, text, color);
-    };
-
-    int hx = max_px, hy = max_py;
-    bool hot_ok = place(max_px, max_py, hlw, true, nullptr, hx, hy);
-    Box hot_box = boxAt(hx, hy, hlw);
-    if (hot_ok) drawLabel(hx, hy, hlw, htext, kAmber);
-
-    int lx = min_px, ly = min_py;
-    bool cold_ok = place(min_px, min_py, llw, false, &hot_box, lx, ly);
-    if (!cold_ok) {
-        lx = std::clamp(min_px - llw / 2, x + 2, x + w - llw - 2);
-        ly = std::clamp(min_py + 17, y + 9, y + h - 4);
     }
-    drawLabel(lx, ly, llw, ltext, kAccent);
+    if (!found) {
+        hlx = cand_x[0];
+        hly = cand_y[0];
+        clampPos(hlx, hly, hlw);
+    }
+
+    drawTextOutline(canvas, font_small_, clx, cly, ctext, kWhite);
+    drawTextOutline(canvas, font_small_, hlx, hly, htext, kAmber);
 }
 
 void ThermoUI::drawHelp(Canvas& canvas, const UiState& s) const {
@@ -454,18 +459,12 @@ void ThermoUI::render(Canvas& canvas, const UiState& s) {
             drawText(canvas, font_small_, 3, 58, "MAX", kDim);
             std::snprintf(buf, sizeof(buf), "%.1f", s.max_c);
             drawText(canvas, font_bold9_, 3, 68, buf, kAmber);
-            drawText(canvas, font_small_, 3, 79, "MIN", kDim);
-            std::snprintf(buf, sizeof(buf), "%.1f", s.min_c);
-            drawText(canvas, font_bold9_, 3, 89, buf, kAccent);
-            drawText(canvas, font_small_, 3, 101, "AVG", kDim);
-            std::snprintf(buf, sizeof(buf), "%.1f", s.avg_c);
-            drawText(canvas, font_bold9_, 3, 111, buf, kText);
-            canvas.hline(3, 44, 118, kGridDim);
-            drawText(canvas, font_bold9_, 3, 131,
+            canvas.hline(3, 44, 80, kGridDim);
+            drawText(canvas, font_bold9_, 3, 98,
                      s.freeze ? "FROZEN" : (s.auto_range ? "AUTO" : "HOLD"),
                      s.freeze ? kAmber : kAccent);
             std::snprintf(buf, sizeof(buf), "FPS %.1f", s.fps);
-            drawText(canvas, font_small_, 3, 143, buf, kDim);
+            drawText(canvas, font_small_, 3, 112, buf, kDim);
         } else {
             drawText(canvas, font_small_, 3, 58, "NO", kRed);
             drawText(canvas, font_small_, 3, 68, "SENSOR", kRed);
@@ -618,29 +617,23 @@ void ThermoUI::render(Canvas& canvas, const UiState& s) {
     };
     if (s.sensor_ready) {
         std::snprintf(buf, sizeof(buf), "%.1f°C", s.max_c);
-        row(87, "MAX", buf, kAmber);
-        std::snprintf(buf, sizeof(buf), "%.1f°C", s.min_c);
-        row(97, "MIN", buf, kAccent);
-        std::snprintf(buf, sizeof(buf), "%.1f°C", s.avg_c);
-        row(107, "AVG", buf, kText);
+        row(88, "MAX", buf, kAmber);
     } else {
-        row(87, "MAX", "--", kDim2);
-        row(97, "MIN", "--", kDim2);
-        row(107, "AVG", "--", kDim2);
+        row(88, "MAX", "--", kDim2);
     }
-    canvas.hline(194, 314, 112, kGridDim);
+    canvas.hline(194, 314, 96, kGridDim);
 
-    row(121, "FILTER", diffModeName(s.mode), kAccent);
-    row(131, "PALETTE", paletteName(s.palette), kText);
+    row(108, "FILTER", diffModeName(s.mode), kAccent);
+    row(118, "PALETTE", paletteName(s.palette), kText);
     if (s.sensor_ready) {
         std::snprintf(buf, sizeof(buf), "TA %.1f°C  VDD %.2fV", s.ambient_c,
                       s.vdd);
-        drawText(canvas, font_small_, xl, 140, buf, kDim);
+        drawText(canvas, font_small_, xl, 131, buf, kDim);
         std::snprintf(buf, sizeof(buf), "FPS %.1f  dT %.2f°C", s.fps,
                       s.frame_delta);
-        drawText(canvas, font_small_, xl, 148, buf, kDim2);
+        drawText(canvas, font_small_, xl, 141, buf, kDim2);
     } else {
-        drawText(canvas, font_small_, xl, 140, "WAITING FOR I2C", kDim2);
+        drawText(canvas, font_small_, xl, 131, "WAITING FOR I2C", kDim2);
     }
 
     // Bottom hints.
