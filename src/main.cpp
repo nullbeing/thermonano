@@ -2,6 +2,7 @@
 #include "enhance.h"
 #include "thermal.h"
 #include "ui.h"
+#include "visible_camera.h"
 
 #include <algorithm>
 #include <cerrno>
@@ -312,8 +313,8 @@ void printUsage() {
     std::printf(
         "thermonano - MLX90640 thermal camera for Cardputer Zero\n"
         "usage: thermonano [-k input_device] [-i i2c_device] [--address hex]\n"
-        "keys: H help, D filter, C palette, A range, F freeze, M fullscreen, "
-        "Esc help/back, hold Esc exit\n");
+        "keys: H help, D mode (DIFF+/DIFF/EDGE/RAW/FUSION), N palette, "
+        "A range, F freeze, M fullscreen, Esc help/back, hold Esc exit\n");
 }
 
 }  // namespace
@@ -386,6 +387,7 @@ int main(int argc, char* argv[]) {
     }
 
     tn::MlxCamera camera;
+    tn::VisibleCamera visible_camera;
     tn::ImageEnhancer enhancer;
     tn::UiState state;
     state.palette = loadSavedPalette(0);
@@ -416,6 +418,11 @@ int main(int argc, char* argv[]) {
     double esc_down_at = 0.0;
     bool printed_first_frame = false;
     double next_ui_tick = 0.0;
+    bool visible_active = false;
+    uint64_t visible_seq = 0;
+    std::vector<uint16_t> visible_frame;
+    int visible_w = 0;
+    int visible_h = 0;
 
     while (!g_quit) {
         const double now = nowSeconds();
@@ -579,8 +586,38 @@ int main(int argc, char* argv[]) {
                 keepDisplayAlive(fb);
                 last_keepalive = now;
             }
+            const bool fusion_mode = (state.mode == tn::DiffMode::Fusion);
+            if (fusion_mode) {
+                if (!visible_active) {
+                    visible_camera.start();
+                    visible_active = true;
+                }
+                const uint64_t seq = visible_camera.frameSequence();
+                if (seq != visible_seq) {
+                    visible_seq = seq;
+                    if (!visible_camera.snapshot(visible_frame, visible_w,
+                                                 visible_h)) {
+                        visible_frame.clear();
+                        visible_w = visible_h = 0;
+                    }
+                }
+            } else if (visible_active) {
+                visible_camera.stop();
+                visible_active = false;
+                visible_seq = 0;
+                visible_frame.clear();
+                visible_w = visible_h = 0;
+            }
             state.sensor_ready = sensor_ready;
             state.sensor_error = sensor_error;
+            state.visible_ready = fusion_mode && !visible_frame.empty();
+            state.visible_error =
+                fusion_mode && visible_active && !state.visible_ready &&
+                !visible_camera.lastError().empty();
+            state.visible_rgb =
+                state.visible_ready ? visible_frame.data() : nullptr;
+            state.visible_w = state.visible_ready ? visible_w : 0;
+            state.visible_h = state.visible_ready ? visible_h : 0;
             state.now = now;
             ui.render(canvas, state);
             blitToFb(fb, canvas);
@@ -595,6 +632,7 @@ int main(int argc, char* argv[]) {
     }
 
     if (input_fd >= 0) close(input_fd);
+    visible_camera.stop();
     camera.close();
     if (fb.map != nullptr) munmap(fb.map, fb.map_size);
     if (fb.fd >= 0) close(fb.fd);

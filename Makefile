@@ -1,14 +1,21 @@
 CROSS ?= aarch64-linux-gnu-
 CC = $(CROSS)gcc
 CXX = $(CROSS)g++
+SYSROOT ?= /tmp/trixie-root
+LIBCAMERA_CFLAGS ?= -I$(SYSROOT)/usr/include/libcamera
+LIBCAMERA_LIBS ?= $(SYSROOT)/usr/lib/aarch64-linux-gnu/libstdc++.so.6 \
+                  -L$(SYSROOT)/usr/lib/aarch64-linux-gnu \
+                  -Wl,--no-as-needed -lcamera -lcamera-base \
+                  -Wl,--sysroot=$(SYSROOT)
 CFLAGS ?= -O2 -Wall -Wextra
 CXXFLAGS ?= -std=c++17 -O2 -Wall -Wextra -Wno-unused-parameter -Isrc -Ivendor/mlx90640 -I/usr/include/freetype2
 LDFLAGS ?=
-LDLIBS ?= -lfreetype -lpthread -lm
+LDLIBS ?= -lfreetype -lpthread -lm $(LIBCAMERA_LIBS)
 
 TARGET = build/thermonano
 SRCS = src/main.cpp src/canvas.cpp src/ttf_text.cpp src/thermal.cpp \
-       src/enhance.cpp src/ui.cpp src/mlx90640_i2c.cpp
+       src/enhance.cpp src/ui.cpp src/visible_camera.cpp \
+       src/mlx90640_i2c.cpp
 OBJS = $(SRCS:src/%.cpp=build/%.o)
 VENDOR_C = vendor/mlx90640/MLX90640_API.c
 VENDOR_OBJ = build/MLX90640_API.o
@@ -24,6 +31,10 @@ $(TARGET): $(OBJS) $(VENDOR_OBJ)
 build/%.o: src/%.cpp
 	@mkdir -p build
 	$(CXX) $(CXXFLAGS) -c $< -o $@
+
+build/visible_camera.o: src/visible_camera.cpp
+	@mkdir -p build
+	$(CXX) $(CXXFLAGS) $(LIBCAMERA_CFLAGS) -std=c++20 -c $< -o $@
 
 $(VENDOR_OBJ): $(VENDOR_C)
 	@mkdir -p build

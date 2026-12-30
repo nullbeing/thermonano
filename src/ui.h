@@ -30,6 +30,11 @@ struct UiState {
     float frame_delta = 0.0f;
     DiffMode mode = DiffMode::DiffPlus;
     int palette = 0;
+    bool visible_ready = false;
+    bool visible_error = false;
+    const uint16_t* visible_rgb = nullptr;
+    int visible_w = 0;
+    int visible_h = 0;
     bool freeze = false;
     bool auto_range = true;
     bool fullscreen = false;
@@ -80,6 +85,9 @@ private:
     uint16_t palette_lut_[8][256] = {};
     std::vector<float> temp_normal_;
     std::vector<float> temp_full_;
+    std::vector<uint16_t> fusion_rgb_;
+    std::vector<float> fusion_lum_;
+    std::vector<float> fusion_blur_;
 };
 
 }  // namespace tn

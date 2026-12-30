@@ -91,6 +91,12 @@ uint16_t colorAt(const ColorStop* stops, int n, float t) {
     return rgb565(stops[n - 1].r, stops[n - 1].g, stops[n - 1].b);
 }
 
+inline void decode565(uint16_t p, int& r, int& g, int& b) {
+    r = ((p >> 11) & 0x1F) * 255 / 31;
+    g = ((p >> 5) & 0x3F) * 255 / 63;
+    b = (p & 0x1F) * 255 / 31;
+}
+
 const char* const kMediumNames[] = {
     "IBMPlexMono-Medium.ttf", "IBMPlexMono-Regular.ttf", "DejaVuSansMono.ttf",
 };
@@ -342,10 +348,84 @@ void ThermoUI::drawThermalView(Canvas& canvas, const UiState& s, int x, int y,
         }
     }
 
+    // Dual-light fusion: resample the visible camera frame and build a
+    // blurred luminance base for crisp detail extraction.
+    const bool fusion_mode = (s.mode == DiffMode::Fusion);
+    const bool fusion_ok = fusion_mode && s.visible_rgb != nullptr &&
+                           s.visible_w > 0 && s.visible_h > 0;
+    if (fusion_ok) {
+        const size_t count = static_cast<size_t>(w) * h;
+        fusion_rgb_.resize(count);
+        fusion_lum_.resize(count);
+        fusion_blur_.resize(count);
+        const int vw = s.visible_w;
+        const int vh = s.visible_h;
+        for (int py = 0; py < h; ++py) {
+            const float fy = std::clamp(
+                (static_cast<float>(py) + 0.5f) * vh / h - 0.5f, 0.0f,
+                static_cast<float>(vh - 1));
+            const int y0 = static_cast<int>(std::floor(fy));
+            const int y1 = std::min(vh - 1, y0 + 1);
+            const float wy = fy - y0;
+            for (int px = 0; px < w; ++px) {
+                const float fx = std::clamp(
+                    (static_cast<float>(px) + 0.5f) * vw / w - 0.5f, 0.0f,
+                    static_cast<float>(vw - 1));
+                const int x0 = static_cast<int>(std::floor(fx));
+                const int x1 = std::min(vw - 1, x0 + 1);
+                const float wx = fx - x0;
+                const uint16_t p00 = s.visible_rgb[y0 * vw + x0];
+                const uint16_t p10 = s.visible_rgb[y0 * vw + x1];
+                const uint16_t p01 = s.visible_rgb[y1 * vw + x0];
+                const uint16_t p11 = s.visible_rgb[y1 * vw + x1];
+                int r00, g00, b00, r10, g10, b10;
+                int r01, g01, b01, r11, g11, b11;
+                decode565(p00, r00, g00, b00);
+                decode565(p10, r10, g10, b10);
+                decode565(p01, r01, g01, b01);
+                decode565(p11, r11, g11, b11);
+                const float r0 = r00 + (r10 - r00) * wx;
+                const float g0 = g00 + (g10 - g00) * wx;
+                const float b0 = b00 + (b10 - b00) * wx;
+                const float r1 = r01 + (r11 - r01) * wx;
+                const float g1 = g01 + (g11 - g01) * wx;
+                const float b1 = b01 + (b11 - b01) * wx;
+                const int r = static_cast<int>(r0 + (r1 - r0) * wy);
+                const int g = static_cast<int>(g0 + (g1 - g0) * wy);
+                const int b = static_cast<int>(b0 + (b1 - b0) * wy);
+                const size_t i = static_cast<size_t>(py) * w + px;
+                fusion_rgb_[i] = rgb565(r, g, b);
+                fusion_lum_[i] =
+                    0.299f * r + 0.587f * g + 0.114f * b;
+            }
+        }
+        for (int py = 0; py < h; ++py) {
+            const int ym = std::max(0, py - 1);
+            const int yp = std::min(h - 1, py + 1);
+            for (int px = 0; px < w; ++px) {
+                const int xm = std::max(0, px - 1);
+                const int xp = std::min(w - 1, px + 1);
+                const int xs[3] = {xm, px, xp};
+                const int ys[3] = {ym, py, yp};
+                const int ws[3] = {1, 2, 1};
+                float sum = 0.0f;
+                for (int j = 0; j < 3; ++j) {
+                    for (int i = 0; i < 3; ++i) {
+                        sum += fusion_lum_[static_cast<size_t>(ys[j]) * w +
+                                           xs[i]] *
+                               static_cast<float>(ws[j] * ws[i]);
+                    }
+                }
+                fusion_blur_[static_cast<size_t>(py) * w + px] = sum / 16.0f;
+            }
+        }
+    }
+
     // Pass 2: high-resolution unsharp sharpen (helps finger/hand contours
     // look crisp and smooth after bicubic upscaling), then palette map.
     const bool sharpen =
-        (s.mode == DiffMode::DiffPlus || s.mode == DiffMode::Edge);
+        (s.mode == DiffMode::DiffPlus || s.mode == DiffMode::Edge ||
+         s.mode == DiffMode::Fusion);
     uint16_t* fb = canvas.data();
     const int stride = canvas.width();
     for (int py = 0; py < h; ++py) {
@@ -373,9 +453,34 @@ void ThermoUI::drawThermalView(Canvas& canvas, const UiState& s, int x, int y,
             }
             const float t = std::clamp((v - s.range_lo) * inv_span, 0.0f, 1.0f);
             const int idx = static_cast<int>(std::lround(t * 255.0f));
-            dst[px] = lut[idx];
+            uint16_t color = lut[idx];
+            if (fusion_ok) {
+                const size_t i = static_cast<size_t>(py) * w + px;
+                int tr, tg, tb, vr, vg, vb;
+                decode565(color, tr, tg, tb);
+                decode565(fusion_rgb_[i], vr, vg, vb);
+                const float lum = fusion_lum_[i] * (1.0f / 255.0f);
+                const float mod = 0.80f + 0.28f * lum;
+                constexpr float kVisibleMix = 0.14f;
+                float r =
+                    tr * mod * (1.0f - kVisibleMix) + vr * kVisibleMix;
+                float g =
+                    tg * mod * (1.0f - kVisibleMix) + vg * kVisibleMix;
+                float b =
+                    tb * mod * (1.0f - kVisibleMix) + vb * kVisibleMix;
+                float detail =
+                    (fusion_lum_[i] - fusion_blur_[i]) * 1.25f;
+                detail = std::clamp(detail, -80.0f, 80.0f);
+                r = std::clamp(r + detail, 0.0f, 255.0f);
+                g = std::clamp(g + detail, 0.0f, 255.0f);
+                b = std::clamp(b + detail, 0.0f, 255.0f);
+                color = rgb565(static_cast<int>(r), static_cast<int>(g),
+                               static_cast<int>(b));
+            }
+            dst[px] = color;
         }
     }
+
 }
 
 void ThermoUI::drawMarkers(Canvas& canvas, const UiState& s, int x, int y,
@@ -485,7 +590,7 @@ void ThermoUI::drawHelp(Canvas& canvas, const UiState& s) const {
     };
     static const Row rows[] = {
         {"H", "TOGGLE HELP"},
-        {"D", "CYCLE DIFF FILTER"},
+        {"D", "CYCLE DISPLAY MODE"},
         {"N", "CYCLE THERMAL PALETTE"},
         {"A", "TOGGLE AUTO / HOLD RANGE"},
         {"X", "FLIP LEFT / RIGHT"},
@@ -501,10 +606,10 @@ void ThermoUI::drawHelp(Canvas& canvas, const UiState& s) const {
     }
     canvas.hline(x + 12, x + w - 13, y + 106, kGridDim);
     drawText(canvas, font_small_, x + 12, y + 119,
-             "DIFF+: TEMPORAL DIFF + MEDIAN + BILATERAL + SOBEL", kAccent,
+             "DIFF+: TEMP+MED+BILAT+SOBEL  FUSION: CAM+THERMAL", kAccent,
              255);
     drawText(canvas, font_small_, x + 12, y + 129,
-             "DIFF: TEMP+MEDIAN  EDGE: BILATERAL+SOBEL  RAW: OFF", kDim);
+             "DIFF: TEMP+MED  EDGE: MED+BILAT+SOBEL  RAW: OFF", kDim);
     (void)s;
 }
 
@@ -568,6 +673,16 @@ void ThermoUI::render(Canvas& canvas, const UiState& s) {
                      s.freeze ? kAmber : kAccent);
             std::snprintf(buf, sizeof(buf), "FPS %.1f", s.fps);
             drawText(canvas, font_small_, 3, 112, buf, kDim);
+            if (s.mode == DiffMode::Fusion) {
+                const char* cam = s.visible_ready
+                                      ? "CAM OK"
+                                      : (s.visible_error ? "CAM OFF"
+                                                         : "CAM WAIT");
+                const uint16_t ccol =
+                    s.visible_ready ? kGreen
+                                    : (s.visible_error ? kRed : kAmber);
+                drawText(canvas, font_small_, 3, 126, cam, ccol);
+            }
         } else {
             drawText(canvas, font_small_, 3, 58, "NO", kRed);
             drawText(canvas, font_small_, 3, 68, "SENSOR", kRed);
@@ -655,7 +770,7 @@ void ThermoUI::render(Canvas& canvas, const UiState& s) {
     if (!s.sensor_ready) {
         drawNoSensor(canvas, s);
         drawText(canvas, font_small_, 5, 165,
-                 "H HELP  D FILTER  N PAL  A RANGE  F FREEZE  M FULL  ESC EXIT",
+                 "H HELP  D MODE  N PAL  A RANGE  F FREEZE  M FULL  ESC EXIT",
                  kDim2);
         if (s.help) drawHelp(canvas, s);
         return;
@@ -695,12 +810,24 @@ void ThermoUI::render(Canvas& canvas, const UiState& s) {
     const int xl = 195;
     const int xr = 314;
     drawText(canvas, font_body_, xl, 31, "THERMAL", kAccent);
+    const bool cam_pending =
+        s.mode == DiffMode::Fusion && s.sensor_ready && !s.freeze &&
+        s.full_ready && !s.visible_ready;
     const char* live = !s.sensor_ready
                            ? "NO SENSOR"
                            : (s.freeze ? "FROZEN"
-                                       : (!s.full_ready ? "WAIT" : "LIVE"));
+                                       : (!s.full_ready ? "WAIT"
+                                                        : (cam_pending
+                                                               ? (s.visible_error
+                                                                      ? "CAM OFF"
+                                                                      : "CAM WAIT")
+                                                               : "LIVE")));
     const uint16_t live_col =
-        !s.sensor_ready ? kRed : (s.freeze ? kAmber : kGreen);
+        !s.sensor_ready ? kRed
+                        : (s.freeze ? kAmber
+                                    : (cam_pending
+                                           ? (s.visible_error ? kRed : kAmber)
+                                           : kGreen));
     drawTextRight(canvas, font_small_, xr, 31, live, live_col);
     canvas.hline(194, 314, 35, kGridDim);
 
@@ -731,7 +858,7 @@ void ThermoUI::render(Canvas& canvas, const UiState& s) {
     }
     canvas.hline(194, 314, 96, kGridDim);
 
-    row(108, "FILTER", diffModeName(s.mode), kAccent);
+    row(108, "MODE", diffModeName(s.mode), kAccent);
     row(118, "PALETTE", paletteName(s.palette), kText);
     if (s.sensor_ready) {
         std::snprintf(buf, sizeof(buf), "TA %.1f°C  VDD %.2fV", s.ambient_c,
@@ -746,7 +873,7 @@ void ThermoUI::render(Canvas& canvas, const UiState& s) {
 
     // Bottom hints.
     drawText(canvas, font_small_, 5, 165,
-             "H HELP  D FILTER  N PAL  A RANGE  F FREEZE  M FULL  ESC EXIT",
+             "H HELP  D MODE  N PAL  A RANGE  F FREEZE  M FULL  ESC EXIT",
              kDim2);
 
     if (s.help) drawHelp(canvas, s);

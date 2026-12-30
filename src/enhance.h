@@ -10,9 +10,10 @@ enum class DiffMode {
     Diff = 1,      // adaptive temporal difference + cross median
     Edge = 2,      // spatial cross median + Sobel edge enhancement only
     Raw = 3,       // no enhancement (comparison)
+    Fusion = 4,    // thermal palette fused with visible camera detail
 };
 
-inline int diffModeCount() { return 4; }
+inline int diffModeCount() { return 5; }
 
 inline const char* diffModeName(DiffMode m) {
     switch (m) {
@@ -20,6 +21,7 @@ inline const char* diffModeName(DiffMode m) {
         case DiffMode::Diff: return "DIFF";
         case DiffMode::Edge: return "EDGE";
         case DiffMode::Raw: return "RAW";
+        case DiffMode::Fusion: return "FUSION";
     }
     return "RAW";
 }

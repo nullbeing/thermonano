@@ -19,6 +19,7 @@
   - **`DIFF`**：时域差值滤波 + 5 点十字中值（不做边缘锐化）
   - **`EDGE`**：不做时域滤波，仅 5 点十字中值 + 双边滤波 + Sobel 边沿强化，适合快速移动场景对比
   - **`RAW`**：不滤波，方便对比原始效果
+  - **`FUSION`（双光融合）**：调用 Cardputer Zero 板载 IMX219 摄像头（libcamera），把可见光画面的亮度纹理和边缘细节叠加到热成像配色上，同时保留中心/最高温标注；热像提供温度色彩，可见光补充清晰轮廓和物体纹理。只有切到 `FUSION` 时才启动摄像头，离开后自动释放；启动中显示 `CAMERA STARTING`，失败/无摄像头显示 `CAMERA OFFLINE` 并自动重试
 - **Catmull-Rom 双三次插值**：把 32×24 放大到 176×132（普通模式）或 224×168（全屏模式），画面平滑自然。
 - **8 套热成像配色**（`N` 键）：
   - 原有 4 套保持不变：**铁红 `IRON`**、**白热 `WHITE`**、**彩虹 `RAINBOW`**、熔岩 `INFERNO`
@@ -31,7 +32,7 @@
 - **全屏模式**（`M` 键）：4:3 热像居中，两侧显示中心温度、最高温度和色标。
 - 标注中心十字（带中心温度透明标签）和最高温（琥珀圈 + 透明温度标签），右侧遥测显示：
   - 中心温度、最高温度
-  - 当前滤波模式、配色、自动/保持温标
+  - 当前显示模式、配色、自动/保持温标
   - 传感器环境温度 `TA`、供电电压 `VDD`、刷新率 `FPS`、帧间差值 `dT`
 - 顶栏显示传感器状态、I2C 地址、帧率、电池和时钟；底栏显示快捷键。
 - 传感器缺失时显示诊断页面，每秒自动重试。
@@ -41,7 +42,7 @@
 | 按键 | 功能 |
 |---|---|
 | `H` | 显示 / 关闭帮助 |
-| `D` | 切换差值/边沿滤波模式：`DIFF+` / `DIFF` / `EDGE` / `RAW` |
+| `D` | 切换显示模式：`DIFF+` / `DIFF` / `EDGE` / `RAW` / `FUSION` |
 | `N` | 切换热成像配色：`IRON` 铁红 / `WHITE` 白热 / `RAINBOW` 彩虹 / `INFERNO` 熔岩 / `HOTIRON` 铁水色 / `RAINBOW1` 彩虹 1 / `RAINBOW2` 彩虹 2 / `ARCTIC` 北极（`C` 也可作为别名） |
 | `X` | 切换水平镜像（左右翻转） |
 | `A` | 切换自动温标 / 保持当前温标 |
@@ -58,6 +59,7 @@
   - 供电来自 EXT 5V（应用会自动把 `ext_5v_out` 设为 255）
   - 不需要修改 `grove_fun` / `grove_5v_out`
 - 模块可参考 MLX90640 官方要求：3.3~5V、I2C 地址 `0x33`、启动后约 150ms 等电源稳定。
+- 双光融合需要 Cardputer Zero 板载 IMX219 摄像头和 `libcamera0.8` 运行库（预装 Camera App 使用的同一套 CSI 摄像头通路）；没有摄像头时其他热成像模式不受影响。
 - 建议把 I2C1 时钟设为 400kHz（见下方“提升帧率”），MLX90640 内部刷新率设为 16Hz；此时每帧读取约 40ms，界面约 **15~16 FPS**。
 - 如果 I2C 仍是默认 100kHz，也可以运行，但完整一帧约 156ms，界面约 5~6 FPS。
 
@@ -95,13 +97,15 @@ od -An -tx1 /sys/bus/i2c/devices/i2c-1/of_node/clock-frequency
 
 ## 构建
 
-依赖：`aarch64-linux-gnu-g++`、`aarch64-linux-gnu-gcc`、`make`、`freetype2`
+依赖：`aarch64-linux-gnu-g++`、`aarch64-linux-gnu-gcc`、`make`、`freetype2`、libcamera 0.8 头文件与库（用于双光融合）
 
-交叉编译（在电脑上编译给 Cardputer Zero）：
+交叉编译（在电脑上编译给 Cardputer Zero，默认 sysroot 为 `/tmp/trixie-root`）：
 
 ```sh
 make clean
 make -j$(nproc)
+# 其他 sysroot 路径：
+# make SYSROOT=/path/to/cardputer-rootfs -j$(nproc)
 ```
 
 在 Cardputer Zero 上本机编译（需 `g++`、`libfreetype-dev`）：
