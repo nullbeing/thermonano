@@ -6,17 +6,19 @@
 namespace tn {
 
 enum class DiffMode {
-    DiffPlus = 0,  // adaptive temporal difference + cross median + unsharp
+    DiffPlus = 0,  // adaptive temporal difference + cross median + edge enhance
     Diff = 1,      // adaptive temporal difference + cross median
-    Raw = 2,       // no enhancement (comparison)
+    Edge = 2,      // spatial cross median + Sobel edge enhancement only
+    Raw = 3,       // no enhancement (comparison)
 };
 
-inline int diffModeCount() { return 3; }
+inline int diffModeCount() { return 4; }
 
 inline const char* diffModeName(DiffMode m) {
     switch (m) {
         case DiffMode::DiffPlus: return "DIFF+";
         case DiffMode::Diff: return "DIFF";
+        case DiffMode::Edge: return "EDGE";
         case DiffMode::Raw: return "RAW";
     }
     return "RAW";
@@ -43,7 +45,7 @@ public:
 
 private:
     void spatialDiff(const float src[kPixels], float dst[kPixels]);
-    void spatialDiffPlus(const float src[kPixels], float dst[kPixels]);
+    void edgeEnhance(const float src[kPixels], float dst[kPixels]);
 
     DiffMode mode_ = DiffMode::DiffPlus;
     bool have_prev_ = false;

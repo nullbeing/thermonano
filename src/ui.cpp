@@ -288,7 +288,7 @@ void ThermoUI::drawHelp(Canvas& canvas, const UiState& s) const {
     static const Row rows[] = {
         {"H", "TOGGLE HELP"},
         {"D", "CYCLE DIFF FILTER"},
-        {"C", "CYCLE THERMAL PALETTE"},
+        {"N", "CYCLE THERMAL PALETTE"},
         {"A", "TOGGLE AUTO / HOLD RANGE"},
         {"F", "FREEZE / UNFREEZE FRAME"},
         {"M", "TOGGLE FULLSCREEN VIEW"},
@@ -302,10 +302,10 @@ void ThermoUI::drawHelp(Canvas& canvas, const UiState& s) const {
     }
     canvas.hline(x + 12, x + w - 13, y + 106, kGridDim);
     drawText(canvas, font_small_, x + 12, y + 117,
-             "DIFF+ : FRAME-DIFF TEMPORAL + 5-PT MEDIAN + UNSHARP", kAccent,
+             "DIFF+ : TEMPORAL DIFF + 5-PT MEDIAN + SOBEL EDGE", kAccent,
              230);
     drawText(canvas, font_small_, x + 12, y + 127,
-             "DIFF  : FRAME-DIFF TEMPORAL     RAW : NO FILTER", kDim);
+             "DIFF : TEMPORAL+MEDIAN  EDGE : SOBEL  RAW : OFF", kDim);
     (void)s;
 }
 
@@ -553,7 +553,7 @@ void ThermoUI::render(Canvas& canvas, const UiState& s) {
 
     // Bottom hints.
     drawText(canvas, font_small_, 5, 165,
-             "H HELP  D FILTER  C PAL  A RANGE  F FREEZE  M FULL  ESC EXIT",
+             "H HELP  D FILTER  N PAL  A RANGE  F FREEZE  M FULL  ESC EXIT",
              kDim2);
 
     if (s.help) drawHelp(canvas, s);

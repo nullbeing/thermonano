@@ -52,6 +52,15 @@ void ImageEnhancer::process(const float in[kPixels], float out[kPixels],
         have_prev_ = true;
         return;
     }
+    if (mode_ == DiffMode::Edge) {
+        // Spatial edge mode: no temporal memory, just cross median and
+        // Sobel-guided sharpening (for fast motion / comparison).
+        for (int i = 0; i < kPixels; ++i) prev_raw_[i] = in[i];
+        have_prev_ = true;
+        spatialDiff(in, med_);
+        edgeEnhance(med_, out);
+        return;
+    }
 
     if (!have_prev_) {
         for (int i = 0; i < kPixels; ++i) {
@@ -82,7 +91,8 @@ void ImageEnhancer::process(const float in[kPixels], float out[kPixels],
     }
 
     if (mode_ == DiffMode::DiffPlus) {
-        spatialDiffPlus(smooth_, out);
+        spatialDiff(smooth_, med_);
+        edgeEnhance(med_, out);
     } else {
         spatialDiff(smooth_, out);
     }
@@ -104,31 +114,55 @@ void ImageEnhancer::spatialDiff(const float src[kPixels], float dst[kPixels]) {
     }
 }
 
-void ImageEnhancer::spatialDiffPlus(const float src[kPixels],
-                                    float dst[kPixels]) {
-    spatialDiff(src, med_);
-    // 3x3 box blur of the median image.
+void ImageEnhancer::edgeEnhance(const float src[kPixels],
+                                float dst[kPixels]) {
+    // 3x3 box blur -> local detail difference.
     for (int y = 0; y < kRows; ++y) {
         for (int x = 0; x < kCols; ++x) {
             float sum = 0.0f;
             for (int oy = -1; oy <= 1; ++oy) {
                 const int yy = clampY(y + oy);
                 for (int ox = -1; ox <= 1; ++ox) {
-                    sum += med_[yy * kCols + clampX(x + ox)];
+                    sum += src[yy * kCols + clampX(x + ox)];
                 }
             }
             blur_[y * kCols + x] = sum / 9.0f;
         }
     }
-    // Unsharp mask (spatial difference): adds back local detail lost to
-    // the median/blur. Clamped so quiet-scene noise is not over-amplified.
-    constexpr float kAmount = 0.42f;
-    constexpr float kMaxBoost = 1.4f;
-    for (int i = 0; i < kPixels; ++i) {
-        float delta = (med_[i] - blur_[i]) * kAmount;
-        delta = std::clamp(delta, -kMaxBoost, kMaxBoost);
-        tmp_[i] = med_[i] + delta;
-        dst[i] = tmp_[i];
+    // Sobel edge magnitude + Laplacian/unsharp difference. Flat pixels get
+    // little gain (noise stays quiet); real edges get a crisp boost.
+    constexpr float kGradLow = 0.35f;
+    constexpr float kGradHigh = 1.60f;
+    constexpr float kAmount = 0.58f;
+    constexpr float kMaxBoost = 1.6f;
+    for (int y = 0; y < kRows; ++y) {
+        const int ym = clampY(y - 1);
+        const int yp = clampY(y + 1);
+        for (int x = 0; x < kCols; ++x) {
+            const int xm = clampX(x - 1);
+            const int xp = clampX(x + 1);
+            const float tl = src[ym * kCols + xm];
+            const float tc = src[ym * kCols + x];
+            const float tr = src[ym * kCols + xp];
+            const float ml = src[y * kCols + xm];
+            const float mc = src[y * kCols + x];
+            const float mr = src[y * kCols + xp];
+            const float bl = src[yp * kCols + xm];
+            const float bc = src[yp * kCols + x];
+            const float br = src[yp * kCols + xp];
+            const float gx = (-tl + tr - 2.0f * ml + 2.0f * mr - bl + br);
+            const float gy = (-tl - 2.0f * tc - tr + bl + 2.0f * bc + br);
+            const float grad = std::hypot(gx, gy) * 0.25f;
+            float t = (grad - kGradLow) / (kGradHigh - kGradLow);
+            t = std::clamp(t, 0.0f, 1.0f);
+            t = t * t * (3.0f - 2.0f * t);
+            const float lap = 4.0f * mc - (tc + bc + ml + mr);
+            const float detail = mc - blur_[y * kCols + x];
+            const float edge = 0.60f * detail + 0.16f * lap;
+            const float gain = kAmount * (0.25f + 0.75f * t);
+            const float delta = std::clamp(gain * edge, -kMaxBoost, kMaxBoost);
+            dst[y * kCols + x] = mc + delta;
+        }
     }
 }
 

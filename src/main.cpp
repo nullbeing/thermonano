@@ -380,7 +380,7 @@ int main(int argc, char* argv[]) {
                     state.mode = static_cast<tn::DiffMode>(next);
                     enhancer.setMode(state.mode);
                     range_snap = true;
-                } else if (ev.code == KEY_C) {
+                } else if (ev.code == KEY_N || ev.code == KEY_C) {
                     state.palette =
                         (state.palette + 1) % tn::ThermoUI::paletteCount();
                 } else if (ev.code == KEY_A) {
@@ -433,6 +433,15 @@ int main(int argc, char* argv[]) {
                     float enhanced[tn::kPixels];
                     float delta = 0.0f;
                     enhancer.process(raw_frame.temp, enhanced, delta);
+                    bool has_valid = false;
+                    for (int i = 0; i < tn::kPixels; ++i) {
+                        const float v = enhanced[i];
+                        if (std::isfinite(v) && v > -40.0f && v < 300.0f) {
+                            has_valid = true;
+                            break;
+                        }
+                    }
+                    if (!has_valid) continue;
                     std::memcpy(state.frame, enhanced, sizeof(enhanced));
                     state.frame_delta = delta;
                     state.ambient_c = raw_frame.ambient_c;

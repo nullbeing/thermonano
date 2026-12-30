@@ -9,15 +9,16 @@
 - 直接通过 `/dev/i2c-1`（地址 `0x33`）读取 MLX90640，启动时自动打开 `ext_5v_out`。
 - 使用 Melexis 校准参数和 `MLX90640_CalculateTo` 计算每个像素的真实温度（°C），并处理坏点/异常点。
 - **差值增强算法（`D` 键切换）**：
-  - **`DIFF+`（默认）**：帧间差值自适应时域滤波 + 5 点十字中值 + 反锐化掩模（Unsharp Mask）
+  - **`DIFF+`（默认）**：帧间差值自适应时域滤波 + 5 点十字中值 + **Sobel 边沿强化**
     - 静止像素：低权重融合（0.22），显著压低随机噪声和斑点
     - 帧间差值超过 0.28~0.90°C 的运动/热源像素：立即更新，避免拖影
     - 5 点十字中值：抑制孤立坏点，同时比 3×3 中值保留更多 1 像素热点
-    - 反锐化掩模：基于局部模糊差值恢复边缘细节，并限幅避免噪声放大
-  - **`DIFF`**：时域差值滤波 + 5 点十字中值
+    - **边沿强化**：用 Sobel 梯度判断边缘强弱，对强边缘施加 Laplacian / Unsharp 差值增益，平坦区域只给低增益，既锐化轮廓又不放大底噪；增强量限幅 ±1.6°C
+  - **`DIFF`**：时域差值滤波 + 5 点十字中值（不做边缘锐化）
+  - **`EDGE`**：不做时域滤波，仅 5 点十字中值 + Sobel 边沿强化，适合快速移动场景对比
   - **`RAW`**：不滤波，方便对比原始效果
 - **Catmull-Rom 双三次插值**：把 32×24 放大到 176×132（普通模式）或 224×168（全屏模式），画面平滑自然。
-- **4 套热成像配色**（`C` 键）：`IRON`、`INFERNO`、`RAINBOW`、`WHITE`。
+- **4 套热成像配色**（`N` 键）：`IRON`、`INFERNO`、`RAINBOW`、`WHITE`。
 - **自动/保持温标**（`A` 键）：取画面 2%~98% 分位，最小跨度 6°C，平滑跟随，避免温标跳动。
 - **冻结画面**（`F` 键）便于观察静止热源。
 - **全屏模式**（`M` 键）：4:3 热像居中，两侧显示中心温度、最高/最低/平均值和色标。
@@ -33,8 +34,8 @@
 | 按键 | 功能 |
 |---|---|
 | `H` | 显示 / 关闭帮助 |
-| `D` | 切换差值滤波模式：`DIFF+` / `DIFF` / `RAW` |
-| `C` | 切换热成像配色：`IRON` / `INFERNO` / `RAINBOW` / `WHITE` |
+| `D` | 切换差值/边沿滤波模式：`DIFF+` / `DIFF` / `EDGE` / `RAW` |
+| `N` | 切换热成像配色：`IRON` / `INFERNO` / `RAINBOW` / `WHITE`（`C` 也可作为别名） |
 | `A` | 切换自动温标 / 保持当前温标 |
 | `F` | 冻结 / 恢复画面 |
 | `M` | 切换全屏热像视图 |
@@ -49,7 +50,27 @@
   - 供电来自 EXT 5V（应用会自动把 `ext_5v_out` 设为 255）
   - 不需要修改 `grove_fun` / `grove_5v_out`
 - 模块可参考 MLX90640 官方要求：3.3~5V、I2C 地址 `0x33`、启动后约 150ms 等电源稳定。
-- 当前 I2C 时钟约 100kHz，完整读取一帧（像素 + aux）约 156ms，界面约 5~6 FPS；MLX90640 内部刷新率设为 8Hz。
+- 建议把 I2C1 时钟设为 400kHz（见下方“提升帧率”），MLX90640 内部刷新率设为 16Hz；此时每帧读取约 40ms，界面约 **15~16 FPS**。
+- 如果 I2C 仍是默认 100kHz，也可以运行，但完整一帧约 156ms，界面约 5~6 FPS。
+
+## 提升帧率（400kHz I2C）
+
+Cardputer Zero 默认 I2C1 是 100kHz。修改 `/boot/firmware/config.txt`：
+
+```sh
+sudo cp /boot/firmware/config.txt /boot/firmware/config.txt.bak
+grep -q i2c_arm_baudrate /boot/firmware/config.txt || \
+  echo "dtparam=i2c_arm_baudrate=400000" | sudo tee -a /boot/firmware/config.txt
+sudo reboot
+```
+
+重启后确认总线时钟为 400kHz（十六进制 `0x61a80`）：
+
+```sh
+od -An -tx1 /sys/bus/i2c/devices/i2c-1/of_node/clock-frequency
+```
+
+实测 100kHz → 6 FPS 左右，400kHz + 16Hz 刷新率 → **约 15~16 FPS**；键盘、IMU、RTC、电池等板上 I2C 设备在 400kHz 下工作正常。
 
 ## 构建
 

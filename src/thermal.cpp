@@ -37,12 +37,25 @@ bool MlxCamera::init(const char* i2c_device, uint8_t address,
         return false;
     }
 
-    // 8 Hz refresh rate keeps the subpages reasonably fresh at the
-    // Cardputer Zero's 100 kHz I2C clock.
-    MLX90640_SetRefreshRate(address_, 0x04);
+    // 16 Hz refresh rate: with the I2C bus at 400 kHz a full frame takes
+    // about 40 ms, so the subpages stay fresh.
+    MLX90640_SetRefreshRate(address_, 0x05);
+
+    // Warm up: discard two frames so the sensor's alternating subpages and
+    // the first analog measurements settle before we expose data.
+    for (int i = 0; i < 2; ++i) {
+        uint16_t discard[834] = {0};
+        const int r = MLX90640_GetFrameData(address_, discard);
+        if (r < 0 && i == 1) {
+            error = "frame warm-up failed";
+            close();
+            return false;
+        }
+    }
     seen_subpage_[0] = false;
     seen_subpage_[1] = false;
     full_ready_ = false;
+    std::memset(combined_, 0, sizeof(combined_));
     ready_ = true;
     return true;
 }
@@ -75,9 +88,7 @@ bool MlxCamera::readFrame(ThermalFrame& out, std::string& error) {
                                      &params_);
     }
     seen_subpage_[subpage] = true;
-    full_ready_ = full_ready_ || (seen_subpage_[0] && seen_subpage_[1]);
     out.subpage = subpage;
-    out.full_ready = full_ready_;
     out.ambient_c = ambient_c_;
     out.vdd = vdd_;
 
@@ -109,6 +120,9 @@ bool MlxCamera::readFrame(ThermalFrame& out, std::string& error) {
         error = "no valid pixels";
         return false;
     }
+    full_ready_ = full_ready_ ||
+                  (seen_subpage_[0] && seen_subpage_[1] && n > kPixels / 2);
+    out.full_ready = full_ready_;
     out.min_c = min_v;
     out.max_c = max_v;
     out.avg_c = sum / static_cast<float>(n);
