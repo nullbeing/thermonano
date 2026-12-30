@@ -1,0 +1,7 @@
+[Desktop Entry]
+Name=Thermo Nano
+Comment=MLX90640 thermal camera with frame-difference enhancement
+Exec=bin/thermonano
+Terminal=false
+Icon=share/images/thermonano.png
+Type=Application

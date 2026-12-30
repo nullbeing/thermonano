@@ -1,0 +1,134 @@
+# THERMO NANO
+
+**Thermo Nano** 是运行在 **M5Stack Cardputer Zero** 上的独立 MLX90640 红外热成像仪 APPLaunch 应用。它直接读取 I2C 上的 MLX90640（32×24 像素），使用 Melexis 出厂校准公式计算温度，并通过**帧间差值自适应滤波 + 空间差值中值/锐化 + 双三次插值**提升低分辨率热像的观感和稳定性。
+
+> Thermo Nano — a frame-difference enhanced MLX90640 thermal camera for the M5Stack Cardputer Zero (320×170 framebuffer).
+
+## 功能特性
+
+- 直接通过 `/dev/i2c-1`（地址 `0x33`）读取 MLX90640，启动时自动打开 `ext_5v_out`。
+- 使用 Melexis 校准参数和 `MLX90640_CalculateTo` 计算每个像素的真实温度（°C），并处理坏点/异常点。
+- **差值增强算法（`D` 键切换）**：
+  - **`DIFF+`（默认）**：帧间差值自适应时域滤波 + 5 点十字中值 + 反锐化掩模（Unsharp Mask）
+    - 静止像素：低权重融合（0.22），显著压低随机噪声和斑点
+    - 帧间差值超过 0.28~0.90°C 的运动/热源像素：立即更新，避免拖影
+    - 5 点十字中值：抑制孤立坏点，同时比 3×3 中值保留更多 1 像素热点
+    - 反锐化掩模：基于局部模糊差值恢复边缘细节，并限幅避免噪声放大
+  - **`DIFF`**：时域差值滤波 + 5 点十字中值
+  - **`RAW`**：不滤波，方便对比原始效果
+- **Catmull-Rom 双三次插值**：把 32×24 放大到 176×132（普通模式）或 224×168（全屏模式），画面平滑自然。
+- **4 套热成像配色**（`C` 键）：`IRON`、`INFERNO`、`RAINBOW`、`WHITE`。
+- **自动/保持温标**（`A` 键）：取画面 2%~98% 分位，最小跨度 6°C，平滑跟随，避免温标跳动。
+- **冻结画面**（`F` 键）便于观察静止热源。
+- **全屏模式**（`M` 键）：4:3 热像居中，两侧显示中心温度、最高/最低/平均值和色标。
+- 标注中心十字、最高温（琥珀圈）、最低温（青色圈），右侧遥测显示：
+  - 中心温度、最高/最低/平均温度
+  - 当前滤波模式、配色、自动/保持温标
+  - 传感器环境温度 `TA`、供电电压 `VDD`、刷新率 `FPS`、帧间差值 `dT`
+- 顶栏显示传感器状态、I2C 地址、帧率、电池和时钟；底栏显示快捷键。
+- 传感器缺失时显示诊断页面，每秒自动重试。
+
+## 按键
+
+| 按键 | 功能 |
+|---|---|
+| `H` | 显示 / 关闭帮助 |
+| `D` | 切换差值滤波模式：`DIFF+` / `DIFF` / `RAW` |
+| `C` | 切换热成像配色：`IRON` / `INFERNO` / `RAINBOW` / `WHITE` |
+| `A` | 切换自动温标 / 保持当前温标 |
+| `F` | 冻结 / 恢复画面 |
+| `M` | 切换全屏热像视图 |
+| `Esc` 短按 | 帮助 / 返回 |
+| `Esc` 长按 0.7 秒 | 退出到 APPLaunch |
+
+## 硬件要求
+
+- M5Stack Cardputer Zero（320×170 RGB565 framebuffer）
+- MLX90640 模块（默认 I2C 地址 `0x33`），接扩展口 I2C：
+  - `i2c-1`：GPIO2 = SDA1，GPIO3 = SCL1
+  - 供电来自 EXT 5V（应用会自动把 `ext_5v_out` 设为 255）
+  - 不需要修改 `grove_fun` / `grove_5v_out`
+- 模块可参考 MLX90640 官方要求：3.3~5V、I2C 地址 `0x33`、启动后约 150ms 等电源稳定。
+- 当前 I2C 时钟约 100kHz，完整读取一帧（像素 + aux）约 156ms，界面约 5~6 FPS；MLX90640 内部刷新率设为 8Hz。
+
+## 构建
+
+依赖：`aarch64-linux-gnu-g++`、`aarch64-linux-gnu-gcc`、`make`、`freetype2`
+
+交叉编译（在电脑上编译给 Cardputer Zero）：
+
+```sh
+make clean
+make -j$(nproc)
+```
+
+在 Cardputer Zero 上本机编译（需 `g++`、`libfreetype-dev`）：
+
+```sh
+make clean
+make CROSS= -j$(nproc)
+```
+
+生成 APPLaunch 安装目录：
+
+```sh
+make applaunch
+```
+
+输出：`dist/APPLaunch/`，包含：
+
+- `bin/thermonano`
+- `applications/thermonano.desktop`
+- `share/images/thermonano.png`
+- `share/thermonano/fonts/`（IBM Plex Mono 字体和许可证）
+- `share/thermonano/fonts/MLX90640-API-LICENSE.txt`
+
+## 部署到 Cardputer Zero
+
+在电脑上编译完成后：
+
+```sh
+make applaunch
+scp -r dist/APPLaunch/* pi@<设备IP>:/tmp/thermonano-install/
+ssh pi@<设备IP>
+sudo cp -r /tmp/thermonano-install/* /usr/share/APPLaunch/
+systemctl --user restart APPLaunch.service
+```
+
+安装位置：
+
+- 程序：`/usr/share/APPLaunch/bin/thermonano`
+- 启动项：`/usr/share/APPLaunch/applications/thermonano.desktop`
+- 图标：`/usr/share/APPLaunch/share/images/thermonano.png`
+- 字体：`/usr/share/APPLaunch/share/thermonano/fonts/`
+
+启动 APPLaunch 后可以看到 **Thermo Nano** 图标。应用会：
+
+1. 自动打开 `ext_5v_out`
+2. 打开 `/dev/i2c-1` 并初始化 MLX90640（0x33）
+3. 设置 8Hz 刷新率
+4. 读取 EEPROM 校准参数并开始热成像
+
+运行调试：
+
+```sh
+/usr/share/APPLaunch/bin/thermonano -i /dev/i2c-1 --address 0x33 -k /dev/input/eventX
+```
+
+环境变量：`THERMONANO_I2C`、`THERMONANO_INPUT`。
+
+## 参考与致谢
+
+本项目参考了以下开源项目的研究和实现思路：
+
+- [Melexis mlx90640-library](https://github.com/melexis/mlx90640-library)：官方 MLX90640 API（Apache-2.0），本项目 vendored `MLX90640_API.c/h` 用于 EEPROM 校准和温度计算
+- [deftio/firebrat](https://github.com/deftio/firebrat)：帧间差值自适应时域降噪、十字/3×3 中值、自动温标和噪声评估方法
+- [windxiang/ESP32_hotimage](https://github.com/windxiang/ESP32_hotimage)：32×24 插值放大和热成像显示思路
+- [infotronic218/esphome-mlx9060](https://github.com/infotronic218/esphome-mlx9060)：MLX 温度滤波和坏点处理经验
+- [embedded-kiddie/MLX90640](https://github.com/embedded-kiddie/MLX90640)、[highdrone/Wireless-Display-Thermal-Camera](https://github.com/highdrone/Wireless-Display-Thermal-Camera)：刷新率/噪声权衡、时域平滑和热像 UI 布局参考
+
+## 许可
+
+- 应用源码：见仓库。
+- MLX90640 API：Apache-2.0，见 `vendor/mlx90640/LICENSE.txt`。
+- IBM Plex Mono 字体：OFL，见 `assets/fonts/IBM-Plex-LICENSE.txt`。
