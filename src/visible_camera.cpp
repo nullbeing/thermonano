@@ -19,6 +19,7 @@
 #include <atomic>
 #include <cctype>
 #include <chrono>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <fcntl.h>
@@ -35,16 +36,16 @@ namespace tn {
 namespace {
 
 constexpr const char* kDmaHeapPath = "/dev/dma_heap/default_cma_region";
-// Request the IMX219 2x2-binned full-FOV sensor mode (same as CameraApp
-// preview), then downsample directly in the frame callback to keep the CPU
-// cost low. Requesting 320x240 makes libcamera pick a narrower cropped mode.
-constexpr int kStreamWidth = 1640;
-constexpr int kStreamHeight = 1232;
+// Request a small 320x240 Viewfinder stream but force the IMX219 2x2-binned
+// full-FOV sensor mode through sensorConfig. Without the sensorConfig hint
+// libcamera selects the narrower 640x480 sensor mode; requesting the full
+// 1640x1232 stream works too but takes ~0.7s longer to start and burns much
+// more CPU/memory. The small stream starts in ~0.1s and keeps the full FOV.
+constexpr int kStreamWidth = 320;
+constexpr int kStreamHeight = 240;
 constexpr int kOutputWidth = 320;
 constexpr int kOutputHeight = 240;
 constexpr unsigned int kBufferCount = 1;
-constexpr int64_t kMinFrameDurationUs = 60000;
-constexpr int64_t kMaxFrameDurationUs = 66667;
 
 bool configureRpiPipeline() {
     const char* existing = std::getenv("LIBCAMERA_RPI_CONFIG_FILE");
@@ -131,6 +132,8 @@ struct VisibleCamera::Impl {
     std::atomic<bool> started {false};
     std::atomic<bool> stop_requested {false};
     std::atomic<bool> streaming {false};
+    bool first_frame_logged = false;
+    std::chrono::steady_clock::time_point worker_start;
 
     mutable std::mutex frame_mutex;
     std::vector<uint16_t> latest;
@@ -289,6 +292,9 @@ struct VisibleCamera::Impl {
         stream_config.size.height = kStreamHeight;
         stream_config.pixelFormat = libcamera::formats::RGB565;
         stream_config.bufferCount = kBufferCount;
+        config->sensorConfig = libcamera::SensorConfiguration();
+        config->sensorConfig->outputSize = {1640, 1232};
+        config->sensorConfig->bitDepth = 10;
         if (config->validate() == libcamera::CameraConfiguration::Invalid) {
             setError("camera config invalid");
             closeCamera();
@@ -343,9 +349,6 @@ struct VisibleCamera::Impl {
                 closeCamera();
                 return false;
             }
-            request->controls().set(
-                libcamera::controls::FrameDurationLimits,
-                {kMinFrameDurationUs, kMaxFrameDurationUs});
             buffers.push_back(std::move(buffer));
             requests.push_back(std::move(request));
         }
@@ -372,8 +375,13 @@ struct VisibleCamera::Impl {
         if (!request) return;
         libcamera::FrameBuffer* buffer = request->findBuffer(stream);
         if (!buffer) return;
-        if (buffer->metadata().status !=
-            libcamera::FrameMetadata::FrameSuccess) {
+        const auto status = buffer->metadata().status;
+        // libcamera marks the first few frames after start() as FrameStartup.
+        // The native CameraApp preview displays them immediately; rejecting
+        // them here delays the first visible image by ~0.4-0.6s while the
+        // pipeline waits for the first FrameSuccess frame.
+        if (status != libcamera::FrameMetadata::FrameSuccess &&
+            status != libcamera::FrameMetadata::FrameStartup) {
             return;
         }
         auto it = mapped.find(buffer);
@@ -390,6 +398,45 @@ struct VisibleCamera::Impl {
         const size_t count =
             static_cast<size_t>(kOutputWidth) * kOutputHeight;
         if (copy_buffer.size() != count) copy_buffer.resize(count);
+        if (width == kOutputWidth && height == kOutputHeight) {
+            if (!manual_rotate) {
+                for (int y = 0; y < height; ++y) {
+                    std::memcpy(copy_buffer.data() +
+                                    static_cast<size_t>(y) * width,
+                                base + static_cast<size_t>(y) * stride,
+                                static_cast<size_t>(width) *
+                                    sizeof(uint16_t));
+                }
+            } else {
+                for (int y = 0; y < height; ++y) {
+                    const uint16_t* src = reinterpret_cast<const uint16_t*>(
+                        base + static_cast<size_t>(y) * stride);
+                    const int dst_y = height - 1 - y;
+                    for (int x = 0; x < width; ++x) {
+                        copy_buffer[static_cast<size_t>(dst_y) * width +
+                                    (width - 1 - x)] = src[x];
+                    }
+                }
+            }
+            {
+                std::lock_guard<std::mutex> lock(frame_mutex);
+                latest.swap(copy_buffer);
+                latest_width = kOutputWidth;
+                latest_height = kOutputHeight;
+                ++sequence;
+            }
+            if (!first_frame_logged) {
+                first_frame_logged = true;
+                const double elapsed = std::chrono::duration<double>(
+                                           std::chrono::steady_clock::now() -
+                                           worker_start)
+                                           .count();
+                std::fprintf(stderr,
+                             "thermonano: visible camera first frame %.2fs\n",
+                             elapsed);
+            }
+            return;
+        }
         auto unpack = [](uint16_t p, int& r, int& g, int& b) {
             r = ((p >> 11) & 0x1F) * 255 / 31;
             g = ((p >> 5) & 0x3F) * 255 / 63;
@@ -448,6 +495,16 @@ struct VisibleCamera::Impl {
             latest_height = kOutputHeight;
             ++sequence;
         }
+        if (!first_frame_logged) {
+            first_frame_logged = true;
+            const double elapsed = std::chrono::duration<double>(
+                                       std::chrono::steady_clock::now() -
+                                       worker_start)
+                                       .count();
+            std::fprintf(stderr,
+                         "thermonano: visible camera first frame %.2fs\n",
+                         elapsed);
+        }
     }
 
     void requestComplete(libcamera::Request* request) {
@@ -471,6 +528,8 @@ struct VisibleCamera::Impl {
     }
 
     void workerMain() {
+        worker_start = std::chrono::steady_clock::now();
+        first_frame_logged = false;
         while (!stop_requested.load()) {
             if (openCamera()) {
                 clearError();

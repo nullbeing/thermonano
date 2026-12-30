@@ -394,6 +394,11 @@ int main(int argc, char* argv[]) {
     std::signal(SIGTERM, onSignal);
     std::signal(SIGHUP, onSignal);
 
+    // Start the visible camera before display/font setup so FUSION is ready
+    // as early as possible after launch.
+    tn::VisibleCamera visible_camera;
+    visible_camera.start();
+
     Framebuffer fb;
     if (!openFramebuffer(fb)) {
         std::fprintf(stderr, "thermonano: cannot open framebuffer\n");
@@ -428,7 +433,6 @@ int main(int argc, char* argv[]) {
     }
 
     tn::MlxCamera camera;
-    tn::VisibleCamera visible_camera;
     tn::ImageEnhancer enhancer;
     tn::UiState state;
     {
@@ -441,9 +445,6 @@ int main(int argc, char* argv[]) {
     std::printf("thermonano: palette %d (%s) align=%+d,%+d zoom=%d%%\n",
                 state.palette, tn::ThermoUI::paletteName(state.palette),
                 state.fusion_dx, state.fusion_dy, state.fusion_zoom);
-    // Pre-warm the visible camera in the background so entering FUSION is
-    // immediate instead of waiting for libcamera to start.
-    visible_camera.start();
     tn::Canvas canvas(kW, kH);
     tn::ThermalFrame raw_frame;
 
@@ -477,6 +478,7 @@ int main(int argc, char* argv[]) {
     std::vector<uint16_t> visible_frame;
     int visible_w = 0;
     int visible_h = 0;
+    bool fusion_ready_logged = false;
 
     while (!g_quit) {
         const double now = nowSeconds();
@@ -512,6 +514,10 @@ int main(int argc, char* argv[]) {
                     state.mode = static_cast<tn::DiffMode>(next);
                     enhancer.setMode(state.mode);
                     range_snap = true;
+                    if (state.mode == tn::DiffMode::Fusion) {
+                        std::printf("thermonano: FUSION selected at %.2fs\n",
+                                    now);
+                    }
                 } else if (ev.code == KEY_N || ev.code == KEY_C) {
                     state.palette =
                         (state.palette + 1) % tn::ThermoUI::paletteCount();
@@ -682,6 +688,12 @@ int main(int argc, char* argv[]) {
             state.sensor_ready = sensor_ready;
             state.sensor_error = sensor_error;
             state.visible_ready = fusion_mode && !visible_frame.empty();
+            if (state.visible_ready && !fusion_ready_logged) {
+                fusion_ready_logged = true;
+                std::printf("thermonano: fusion ready at %.2fs\n", now);
+            } else if (!fusion_mode) {
+                fusion_ready_logged = false;
+            }
             state.visible_error = fusion_mode && !state.visible_ready &&
                                   !visible_camera.lastError().empty();
             state.visible_rgb =
