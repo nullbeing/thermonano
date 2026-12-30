@@ -16,6 +16,17 @@ constexpr int kBottomY = 152;
 constexpr int kPanelX = 190;
 constexpr float kPi = 3.14159265358979323846f;
 
+// Fusion field-of-view alignment. The MLX90640 (110x75 deg wide-angle module)
+// sees a much wider scene than the IMX219 (about 67x53 deg, 79.3 deg
+// diagonal). In FUSION mode the thermal frame is centre-cropped to the
+// camera's angular coverage so both images have matching scale and edges.
+constexpr float kThermalFovH = 110.0f;
+constexpr float kThermalFovV = 75.0f;
+constexpr float kVisibleFovH = 66.9f;
+constexpr float kVisibleFovV = 52.8f;
+constexpr float kFusionCropX = kVisibleFovH / kThermalFovH;
+constexpr float kFusionCropY = kVisibleFovV / kThermalFovV;
+
 constexpr uint16_t kBgTop = rgb565(2, 7, 10);
 constexpr uint16_t kBgBot = rgb565(5, 16, 20);
 constexpr uint16_t kPanel = rgb565(5, 14, 18);
@@ -156,13 +167,17 @@ bool ThermoUI::loadFonts(const std::vector<std::string>& dirs) {
 }
 
 void ThermoUI::buildTaps() {
-    auto build = [](std::vector<Tap>& out, int out_size, int src_size) {
+    auto build = [](std::vector<Tap>& out, int out_size, int src_size,
+                    float fraction) {
         out.resize(static_cast<size_t>(out_size));
+        const float center = (static_cast<float>(src_size) - 1.0f) * 0.5f;
+        const float span = static_cast<float>(src_size) * fraction;
         for (int p = 0; p < out_size; ++p) {
             const float s =
-                (static_cast<float>(p) + 0.5f) * static_cast<float>(src_size) /
-                    static_cast<float>(out_size) -
-                0.5f;
+                center + ((static_cast<float>(p) + 0.5f) /
+                              static_cast<float>(out_size) -
+                          0.5f) *
+                             span;
             const int i0 = static_cast<int>(std::floor(s));
             const float t = s - static_cast<float>(i0);
             const float t2 = t * t;
@@ -181,10 +196,14 @@ void ThermoUI::buildTaps() {
             out[static_cast<size_t>(p)] = tap;
         }
     };
-    build(x_taps_normal_, 176, kCols);
-    build(y_taps_normal_, 132, kRows);
-    build(x_taps_full_, 224, kCols);
-    build(y_taps_full_, 168, kRows);
+    build(x_taps_normal_, 176, kCols, 1.0f);
+    build(y_taps_normal_, 132, kRows, 1.0f);
+    build(x_taps_full_, 224, kCols, 1.0f);
+    build(y_taps_full_, 168, kRows, 1.0f);
+    build(x_taps_fusion_normal_, 176, kCols, kFusionCropX);
+    build(y_taps_fusion_normal_, 132, kRows, kFusionCropY);
+    build(x_taps_fusion_full_, 224, kCols, kFusionCropX);
+    build(y_taps_fusion_full_, 168, kRows, kFusionCropY);
 }
 
 void ThermoUI::buildPalettes() {
@@ -321,8 +340,15 @@ void ThermoUI::buildPalettes() {
 
 void ThermoUI::drawThermalView(Canvas& canvas, const UiState& s, int x, int y,
                                int w, int h, bool full) {
-    const auto& xt = full ? x_taps_full_ : x_taps_normal_;
-    const auto& yt = full ? y_taps_full_ : y_taps_normal_;
+    const bool fusion_mode = (s.mode == DiffMode::Fusion);
+    const auto& xt =
+        fusion_mode
+            ? (full ? x_taps_fusion_full_ : x_taps_fusion_normal_)
+            : (full ? x_taps_full_ : x_taps_normal_);
+    const auto& yt =
+        fusion_mode
+            ? (full ? y_taps_fusion_full_ : y_taps_fusion_normal_)
+            : (full ? y_taps_full_ : y_taps_normal_);
     const uint16_t* lut = palette_lut_[std::clamp(s.palette, 0, ThermoUI::paletteCount() - 1)];
     const float span = std::max(0.1f, s.range_hi - s.range_lo);
     const float inv_span = 1.0f / span;
@@ -350,7 +376,6 @@ void ThermoUI::drawThermalView(Canvas& canvas, const UiState& s, int x, int y,
 
     // Dual-light fusion: resample the visible camera frame and build a
     // blurred luminance base for crisp detail extraction.
-    const bool fusion_mode = (s.mode == DiffMode::Fusion);
     const bool fusion_ok = fusion_mode && s.visible_rgb != nullptr &&
                            s.visible_w > 0 && s.visible_h > 0;
     if (fusion_ok) {
@@ -495,10 +520,19 @@ void ThermoUI::drawMarkers(Canvas& canvas, const UiState& s, int x, int y,
     canvas.blendLine(cx, cy + 2, cx, cy + 7, kWhite, 0.8f, 0.8f);
     canvas.blendPixel(cx, cy, kWhite, 0.95f);
 
-    int max_px =
-        x + static_cast<int>((s.max_x + 0.5f) * static_cast<float>(w) / kCols);
-    int max_py =
-        y + static_cast<int>((s.max_y + 0.5f) * static_cast<float>(h) / kRows);
+    const bool fusion_mode = (s.mode == DiffMode::Fusion);
+    auto mapX = [&](int col) {
+        float u = (static_cast<float>(col) + 0.5f) / kCols;
+        if (fusion_mode) u = 0.5f + (u - 0.5f) / kFusionCropX;
+        return x + static_cast<int>(u * w);
+    };
+    auto mapY = [&](int row) {
+        float v = (static_cast<float>(row) + 0.5f) / kRows;
+        if (fusion_mode) v = 0.5f + (v - 0.5f) / kFusionCropY;
+        return y + static_cast<int>(v * h);
+    };
+    int max_px = mapX(s.max_x);
+    int max_py = mapY(s.max_y);
     max_px = std::clamp(max_px, x + 6, x + w - 7);
     max_py = std::clamp(max_py, y + 6, y + h - 7);
     canvas.blendRing(max_px, max_py, 5, kAmber, 0.95f);

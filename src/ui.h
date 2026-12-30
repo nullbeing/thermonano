@@ -82,6 +82,10 @@ private:
     std::vector<Tap> y_taps_normal_;
     std::vector<Tap> x_taps_full_;
     std::vector<Tap> y_taps_full_;
+    std::vector<Tap> x_taps_fusion_normal_;
+    std::vector<Tap> y_taps_fusion_normal_;
+    std::vector<Tap> x_taps_fusion_full_;
+    std::vector<Tap> y_taps_fusion_full_;
     uint16_t palette_lut_[8][256] = {};
     std::vector<float> temp_normal_;
     std::vector<float> temp_full_;

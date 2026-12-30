@@ -4,6 +4,7 @@
 #include <libcamera/base/unique_fd.h>
 #include <libcamera/camera.h>
 #include <libcamera/camera_manager.h>
+#include <libcamera/control_ids.h>
 #include <libcamera/formats.h>
 #include <libcamera/framebuffer.h>
 #include <libcamera/orientation.h>
@@ -34,9 +35,16 @@ namespace tn {
 namespace {
 
 constexpr const char* kDmaHeapPath = "/dev/dma_heap/default_cma_region";
-constexpr int kStreamWidth = 320;
-constexpr int kStreamHeight = 240;
-constexpr unsigned int kBufferCount = 2;
+// Request the IMX219 2x2-binned full-FOV sensor mode (same as CameraApp
+// preview), then downsample directly in the frame callback to keep the CPU
+// cost low. Requesting 320x240 makes libcamera pick a narrower cropped mode.
+constexpr int kStreamWidth = 1640;
+constexpr int kStreamHeight = 1232;
+constexpr int kOutputWidth = 320;
+constexpr int kOutputHeight = 240;
+constexpr unsigned int kBufferCount = 1;
+constexpr int64_t kMinFrameDurationUs = 60000;
+constexpr int64_t kMaxFrameDurationUs = 66667;
 
 bool configureRpiPipeline() {
     const char* existing = std::getenv("LIBCAMERA_RPI_CONFIG_FILE");
@@ -335,6 +343,9 @@ struct VisibleCamera::Impl {
                 closeCamera();
                 return false;
             }
+            request->controls().set(
+                libcamera::controls::FrameDurationLimits,
+                {kMinFrameDurationUs, kMaxFrameDurationUs});
             buffers.push_back(std::move(buffer));
             requests.push_back(std::move(request));
         }
@@ -376,31 +387,65 @@ struct VisibleCamera::Impl {
         if (bytes < static_cast<size_t>(stride) * height) return;
         const uint8_t* base =
             static_cast<const uint8_t*>(map.addr) + map.data_offset;
-        const size_t count = static_cast<size_t>(width) * height;
+        const size_t count =
+            static_cast<size_t>(kOutputWidth) * kOutputHeight;
         if (copy_buffer.size() != count) copy_buffer.resize(count);
-        if (!manual_rotate) {
-            for (int y = 0; y < height; ++y) {
-                std::memcpy(copy_buffer.data() + static_cast<size_t>(y) * width,
-                            base + static_cast<size_t>(y) * stride,
-                            static_cast<size_t>(width) * sizeof(uint16_t));
-            }
-        } else {
-            for (int y = 0; y < height; ++y) {
-                const uint16_t* src = reinterpret_cast<const uint16_t*>(
-                    base + static_cast<size_t>(y) * stride);
-                const int dst_y = height - 1 - y;
-                for (int x = 0; x < width; ++x) {
-                    const int dst_x = width - 1 - x;
-                    copy_buffer[static_cast<size_t>(dst_y) * width + dst_x] =
-                        src[x];
-                }
+        auto unpack = [](uint16_t p, int& r, int& g, int& b) {
+            r = ((p >> 11) & 0x1F) * 255 / 31;
+            g = ((p >> 5) & 0x3F) * 255 / 63;
+            b = (p & 0x1F) * 255 / 31;
+        };
+        auto pack = [](int r, int g, int b) -> uint16_t {
+            return static_cast<uint16_t>(((r >> 3) << 11) | ((g >> 2) << 5) |
+                                         (b >> 3));
+        };
+        for (int oy = 0; oy < kOutputHeight; ++oy) {
+            const int ty = manual_rotate ? (kOutputHeight - 1 - oy) : oy;
+            float fy = (static_cast<float>(ty) + 0.5f) * height /
+                           kOutputHeight -
+                       0.5f;
+            fy = std::clamp(fy, 0.0f, static_cast<float>(height - 1));
+            const int y0 = static_cast<int>(fy);
+            const int y1 = std::min(height - 1, y0 + 1);
+            const float wy = fy - static_cast<float>(y0);
+            const uint16_t* row0 = reinterpret_cast<const uint16_t*>(
+                base + static_cast<size_t>(y0) * stride);
+            const uint16_t* row1 = reinterpret_cast<const uint16_t*>(
+                base + static_cast<size_t>(y1) * stride);
+            for (int ox = 0; ox < kOutputWidth; ++ox) {
+                const int tx =
+                    manual_rotate ? (kOutputWidth - 1 - ox) : ox;
+                float fx = (static_cast<float>(tx) + 0.5f) * width /
+                               kOutputWidth -
+                           0.5f;
+                fx = std::clamp(fx, 0.0f, static_cast<float>(width - 1));
+                const int x0 = static_cast<int>(fx);
+                const int x1 = std::min(width - 1, x0 + 1);
+                const float wx = fx - static_cast<float>(x0);
+                int r00, g00, b00, r10, g10, b10;
+                int r01, g01, b01, r11, g11, b11;
+                unpack(row0[x0], r00, g00, b00);
+                unpack(row0[x1], r10, g10, b10);
+                unpack(row1[x0], r01, g01, b01);
+                unpack(row1[x1], r11, g11, b11);
+                const float r0 = r00 + (r10 - r00) * wx;
+                const float g0 = g00 + (g10 - g00) * wx;
+                const float b0 = b00 + (b10 - b00) * wx;
+                const float r1 = r01 + (r11 - r01) * wx;
+                const float g1 = g01 + (g11 - g01) * wx;
+                const float b1 = b01 + (b11 - b01) * wx;
+                const int r = static_cast<int>(r0 + (r1 - r0) * wy);
+                const int g = static_cast<int>(g0 + (g1 - g0) * wy);
+                const int b = static_cast<int>(b0 + (b1 - b0) * wy);
+                copy_buffer[static_cast<size_t>(oy) * kOutputWidth + ox] =
+                    pack(r, g, b);
             }
         }
         {
             std::lock_guard<std::mutex> lock(frame_mutex);
             latest.swap(copy_buffer);
-            latest_width = width;
-            latest_height = height;
+            latest_width = kOutputWidth;
+            latest_height = kOutputHeight;
             ++sequence;
         }
     }

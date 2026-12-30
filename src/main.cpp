@@ -393,6 +393,9 @@ int main(int argc, char* argv[]) {
     state.palette = loadSavedPalette(0);
     std::printf("thermonano: palette %d (%s)\n", state.palette,
                 tn::ThermoUI::paletteName(state.palette));
+    // Pre-warm the visible camera in the background so entering FUSION is
+    // immediate instead of waiting for libcamera to start.
+    visible_camera.start();
     tn::Canvas canvas(kW, kH);
     tn::ThermalFrame raw_frame;
 
@@ -418,7 +421,6 @@ int main(int argc, char* argv[]) {
     double esc_down_at = 0.0;
     bool printed_first_frame = false;
     double next_ui_tick = 0.0;
-    bool visible_active = false;
     uint64_t visible_seq = 0;
     std::vector<uint16_t> visible_frame;
     int visible_w = 0;
@@ -588,10 +590,6 @@ int main(int argc, char* argv[]) {
             }
             const bool fusion_mode = (state.mode == tn::DiffMode::Fusion);
             if (fusion_mode) {
-                if (!visible_active) {
-                    visible_camera.start();
-                    visible_active = true;
-                }
                 const uint64_t seq = visible_camera.frameSequence();
                 if (seq != visible_seq) {
                     visible_seq = seq;
@@ -601,19 +599,12 @@ int main(int argc, char* argv[]) {
                         visible_w = visible_h = 0;
                     }
                 }
-            } else if (visible_active) {
-                visible_camera.stop();
-                visible_active = false;
-                visible_seq = 0;
-                visible_frame.clear();
-                visible_w = visible_h = 0;
             }
             state.sensor_ready = sensor_ready;
             state.sensor_error = sensor_error;
             state.visible_ready = fusion_mode && !visible_frame.empty();
-            state.visible_error =
-                fusion_mode && visible_active && !state.visible_ready &&
-                !visible_camera.lastError().empty();
+            state.visible_error = fusion_mode && !state.visible_ready &&
+                                  !visible_camera.lastError().empty();
             state.visible_rgb =
                 state.visible_ready ? visible_frame.data() : nullptr;
             state.visible_w = state.visible_ready ? visible_w : 0;
