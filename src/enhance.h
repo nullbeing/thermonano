@@ -3,8 +3,6 @@
 
 #include "thermal.h"
 
-#include <algorithm>
-
 namespace tn {
 
 enum class DiffMode {
@@ -39,11 +37,6 @@ public:
     }
     DiffMode mode() const { return mode_; }
 
-    void setDenoisePasses(int passes) {
-        denoise_passes_ = std::clamp(passes, 1, 8);
-    }
-    int denoisePasses() const { return denoise_passes_; }
-
     // Input is the calibrated 32x24 temperature frame (deg C).
     // Output is the enhanced 32x24 frame; frame_delta is the mean absolute
     // difference to the previous raw frame (the motion/noise measure).
@@ -54,10 +47,8 @@ private:
     void spatialDiff(const float src[kPixels], float dst[kPixels]);
     void bilateral(const float src[kPixels], float dst[kPixels]);
     void edgeEnhance(const float src[kPixels], float dst[kPixels]);
-    void applySpatial(const float src[kPixels], float dst[kPixels], bool edge);
 
     DiffMode mode_ = DiffMode::DiffPlus;
-    int denoise_passes_ = 2;
     bool have_prev_ = false;
     float prev_raw_[kPixels] = {0};
     float smooth_[kPixels] = {0};

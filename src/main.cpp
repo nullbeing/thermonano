@@ -386,16 +386,6 @@ int main(int argc, char* argv[]) {
                 } else if (ev.code == KEY_A) {
                     state.auto_range = !state.auto_range;
                     range_snap = true;
-                } else if (ev.code == KEY_EQUAL || ev.code == KEY_KPPLUS ||
-                           ev.code == KEY_I || ev.code == KEY_UP) {
-                    const int p = std::min(8, enhancer.denoisePasses() + 1);
-                    enhancer.setDenoisePasses(p);
-                    state.denoise_passes = p;
-                } else if (ev.code == KEY_MINUS || ev.code == KEY_KPMINUS ||
-                           ev.code == KEY_O || ev.code == KEY_DOWN) {
-                    const int p = std::max(1, enhancer.denoisePasses() - 1);
-                    enhancer.setDenoisePasses(p);
-                    state.denoise_passes = p;
                 } else if (ev.code == KEY_X) {
                     camera.setFlipH(!camera.flipH());
                     enhancer.reset();
@@ -516,7 +506,6 @@ int main(int argc, char* argv[]) {
             }
             state.sensor_ready = sensor_ready;
             state.sensor_error = sensor_error;
-            state.denoise_passes = enhancer.denoisePasses();
             state.now = now;
             ui.render(canvas, state);
             blitToFb(fb, canvas);

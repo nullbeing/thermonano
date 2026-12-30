@@ -463,9 +463,9 @@ void ThermoUI::drawHelp(Canvas& canvas, const UiState& s) const {
         for (int x = 0; x < kW; ++x) canvas.blendPixel(x, y, 0x0000, 0.62f);
     }
     const int x = 12;
-    const int y = 10;
+    const int y = 18;
     const int w = 296;
-    const int h = 150;
+    const int h = 134;
     canvas.fillRect(x, y, w, h, kPanelHi);
     canvas.hline(x, x + w - 1, y, kGridBright);
     canvas.hline(x, x + w - 1, y + h - 1, kGridBright);
@@ -488,23 +488,22 @@ void ThermoUI::drawHelp(Canvas& canvas, const UiState& s) const {
         {"D", "CYCLE DIFF FILTER"},
         {"N", "CYCLE THERMAL PALETTE"},
         {"A", "TOGGLE AUTO / HOLD RANGE"},
-        {"+ / -", "DENOISE PASSES  1 - 8"},
         {"X", "FLIP LEFT / RIGHT"},
         {"F", "FREEZE / UNFREEZE FRAME"},
         {"M", "TOGGLE FULLSCREEN VIEW"},
         {"ESC", "SHORT HELP / HOLD EXIT"},
     };
-    int baseline = y + 32;
+    int baseline = y + 33;
     for (const Row& row : rows) {
         drawText(canvas, font_bold9_, x + 12, baseline, row.key, kAmber);
         drawText(canvas, font_body_, x + 70, baseline, row.action, kText);
         baseline += 10;
     }
-    canvas.hline(x + 12, x + w - 13, y + 115, kGridDim);
-    drawText(canvas, font_small_, x + 12, y + 126,
+    canvas.hline(x + 12, x + w - 13, y + 106, kGridDim);
+    drawText(canvas, font_small_, x + 12, y + 119,
              "DIFF+ : TEMPORAL DIFF + MEDIAN + BILATERAL + SOBEL", kAccent,
              230);
-    drawText(canvas, font_small_, x + 12, y + 136,
+    drawText(canvas, font_small_, x + 12, y + 129,
              "DIFF : TEMP+MEDIAN  EDGE : BILATERAL+SOBEL  RAW : OFF", kDim);
     (void)s;
 }
@@ -568,8 +567,6 @@ void ThermoUI::render(Canvas& canvas, const UiState& s) {
                      s.freeze ? kAmber : kAccent);
             std::snprintf(buf, sizeof(buf), "FPS %.1f", s.fps);
             drawText(canvas, font_small_, 3, 112, buf, kDim);
-            std::snprintf(buf, sizeof(buf), "PASS %d", s.denoise_passes);
-            drawText(canvas, font_small_, 3, 126, buf, kAccent);
         } else {
             drawText(canvas, font_small_, 3, 58, "NO", kRed);
             drawText(canvas, font_small_, 3, 68, "SENSOR", kRed);
@@ -728,23 +725,22 @@ void ThermoUI::render(Canvas& canvas, const UiState& s) {
     }
     canvas.hline(194, 314, 96, kGridDim);
 
-    row(107, "FILTER", diffModeName(s.mode), kAccent);
-    row(117, "PALETTE", paletteName(s.palette), kText);
-    row(127, "PASS", std::to_string(s.denoise_passes).c_str(), kAccent);
+    row(108, "FILTER", diffModeName(s.mode), kAccent);
+    row(118, "PALETTE", paletteName(s.palette), kText);
     if (s.sensor_ready) {
         std::snprintf(buf, sizeof(buf), "TA %.1f°C  VDD %.2fV", s.ambient_c,
                       s.vdd);
-        drawText(canvas, font_small_, xl, 137, buf, kDim);
+        drawText(canvas, font_small_, xl, 131, buf, kDim);
         std::snprintf(buf, sizeof(buf), "FPS %.1f  dT %.2f°C", s.fps,
                       s.frame_delta);
-        drawText(canvas, font_small_, xl, 146, buf, kDim2);
+        drawText(canvas, font_small_, xl, 141, buf, kDim2);
     } else {
-        drawText(canvas, font_small_, xl, 137, "WAITING FOR I2C", kDim2);
+        drawText(canvas, font_small_, xl, 131, "WAITING FOR I2C", kDim2);
     }
 
     // Bottom hints.
     drawText(canvas, font_small_, 5, 165,
-             "H HELP  D FILTER  N PAL  -/+ PASS  A RNG  F FRZ  M FULL  ESC",
+             "H HELP  D FILTER  N PAL  A RANGE  F FREEZE  M FULL  ESC EXIT",
              kDim2);
 
     if (s.help) drawHelp(canvas, s);
