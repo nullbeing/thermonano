@@ -120,11 +120,14 @@ ThermoUI::ThermoUI() {
 }
 
 const char* ThermoUI::paletteName(int index) {
-    static const char* const names[] = {"IRON", "WHITE", "RAINBOW", "INFERNO"};
-    return names[(index % 4 + 4) % 4];
+    static const char* const names[] = {
+        "IRON",   "WHITE",   "RAINBOW",  "INFERNO",
+        "HOTIRON", "RAINBOW1", "RAINBOW2", "ARCTIC",
+    };
+    return names[(index % paletteCount() + paletteCount()) % paletteCount()];
 }
 
-int ThermoUI::paletteCount() { return 4; }
+int ThermoUI::paletteCount() { return 8; }
 
 bool ThermoUI::loadFonts(const std::vector<std::string>& dirs) {
     bool ok = true;
@@ -206,6 +209,89 @@ void ThermoUI::buildPalettes() {
         {0.62f, 212, 72, 66},   {0.78f, 245, 125, 21},
         {0.90f, 250, 193, 39},  {1.00f, 252, 255, 164},
     };
+    // 4: HOTIRON / 铁水色 — inverted grey base with a purple/orange fire
+    // gradient for warm objects (reference thermal_theme.jpg palette).
+    static const ColorStop hot_iron[] = {
+        {0.00000f, 239, 239, 240}, {0.03125f, 229, 229, 231},
+        {0.06250f, 210, 210, 212}, {0.09375f, 196, 196, 198},
+        {0.12500f, 183, 183, 185}, {0.15625f, 166, 166, 168},
+        {0.18750f, 151, 151, 153}, {0.21875f, 135, 135, 137},
+        {0.25000f, 115, 115, 117}, {0.28125f, 103, 103, 105},
+        {0.31250f, 88, 88, 90},    {0.34375f, 70, 70, 72},
+        {0.37500f, 56, 56, 58},    {0.40625f, 43, 43, 45},
+        {0.43750f, 24, 24, 26},    {0.46875f, 9, 8, 13},
+        {0.50000f, 5, 2, 22},      {0.53125f, 16, 2, 64},
+        {0.56250f, 36, 3, 109},    {0.59375f, 66, 7, 121},
+        {0.62500f, 102, 17, 134},  {0.65625f, 141, 28, 144},
+        {0.68750f, 168, 39, 128},  {0.71875f, 189, 52, 102},
+        {0.75000f, 206, 71, 73},   {0.78125f, 215, 91, 53},
+        {0.81250f, 227, 116, 49},  {0.84375f, 233, 140, 54},
+        {0.87500f, 236, 168, 61},  {0.90625f, 243, 191, 69},
+        {0.93750f, 248, 218, 84},  {0.96875f, 249, 240, 133},
+        {1.00000f, 252, 250, 180},
+    };
+    // 5: RAINBOW1 / 彩虹 1 — classic FLIR rainbow ending in pale pink/white.
+    static const ColorStop rainbow1[] = {
+        {0.00000f, 2, 4, 65},      {0.03125f, 1, 4, 69},
+        {0.06250f, 3, 25, 93},     {0.09375f, 6, 48, 121},
+        {0.12500f, 7, 59, 141},    {0.15625f, 7, 69, 156},
+        {0.18750f, 9, 84, 182},    {0.21875f, 10, 95, 194},
+        {0.25000f, 12, 109, 207},  {0.28125f, 14, 121, 201},
+        {0.31250f, 19, 135, 173},  {0.34375f, 27, 144, 133},
+        {0.37500f, 68, 163, 74},   {0.40625f, 102, 178, 44},
+        {0.43750f, 141, 192, 28},  {0.46875f, 174, 202, 22},
+        {0.50000f, 204, 211, 24},  {0.53125f, 222, 209, 27},
+        {0.56250f, 231, 208, 30},  {0.59375f, 239, 197, 33},
+        {0.62500f, 244, 181, 38},  {0.65625f, 245, 161, 41},
+        {0.68750f, 243, 136, 46},  {0.71875f, 240, 90, 54},
+        {0.75000f, 234, 50, 63},   {0.78125f, 231, 35, 69},
+        {0.81250f, 230, 34, 81},   {0.84375f, 233, 64, 99},
+        {0.87500f, 237, 104, 115}, {0.90625f, 244, 139, 136},
+        {0.93750f, 248, 171, 155}, {0.96875f, 250, 208, 184},
+        {1.00000f, 253, 231, 209},
+    };
+    // 6: RAINBOW2 / 彩虹 2 — deep violet-blue-cyan-green-yellow-red,
+    // without the white hot tip.
+    static const ColorStop rainbow2[] = {
+        {0.00000f, 48, 4, 119},    {0.03125f, 34, 2, 126},
+        {0.06250f, 15, 2, 130},    {0.09375f, 6, 0, 133},
+        {0.12500f, 4, 10, 139},    {0.15625f, 11, 31, 145},
+        {0.18750f, 22, 55, 150},   {0.21875f, 31, 77, 152},
+        {0.25000f, 43, 100, 158},  {0.28125f, 56, 124, 164},
+        {0.31250f, 69, 150, 164},  {0.34375f, 73, 159, 151},
+        {0.37500f, 76, 164, 135},  {0.40625f, 78, 169, 119},
+        {0.43750f, 81, 174, 103},  {0.46875f, 83, 179, 88},
+        {0.50000f, 86, 184, 72},   {0.53125f, 88, 190, 60},
+        {0.56250f, 91, 196, 59},   {0.59375f, 96, 200, 59},
+        {0.62500f, 108, 204, 61},  {0.65625f, 124, 205, 63},
+        {0.68750f, 148, 209, 65},  {0.71875f, 175, 219, 68},
+        {0.75000f, 201, 222, 71},  {0.78125f, 219, 215, 72},
+        {0.81250f, 218, 188, 62},  {0.84375f, 216, 159, 55},
+        {0.87500f, 216, 130, 47},  {0.90625f, 215, 104, 42},
+        {0.93750f, 220, 80, 38},   {0.96875f, 216, 58, 33},
+        {1.00000f, 215, 51, 31},
+    };
+    // 7: ARCTIC / 北极 — blue/cyan cold, grey transition, golden/orange
+    // warm objects fading to pale yellow/white.
+    static const ColorStop arctic[] = {
+        {0.00000f, 2, 3, 133},     {0.03125f, 3, 3, 160},
+        {0.06250f, 3, 3, 188},     {0.09375f, 4, 4, 218},
+        {0.12500f, 7, 34, 230},    {0.15625f, 11, 73, 233},
+        {0.18750f, 23, 113, 236},  {0.21875f, 37, 153, 240},
+        {0.25000f, 50, 192, 242},  {0.28125f, 63, 232, 244},
+        {0.31250f, 73, 234, 235},  {0.34375f, 79, 219, 220},
+        {0.37500f, 88, 197, 197},  {0.40625f, 94, 174, 174},
+        {0.43750f, 94, 149, 148},  {0.46875f, 96, 125, 126},
+        {0.50000f, 99, 102, 102},  {0.53125f, 118, 100, 89},
+        {0.56250f, 137, 102, 76},  {0.59375f, 158, 102, 65},
+        {0.62500f, 178, 102, 52},  {0.65625f, 199, 103, 39},
+        {0.68750f, 218, 104, 27},  {0.71875f, 238, 105, 17},
+        {0.75000f, 242, 126, 19},  {0.78125f, 244, 149, 19},
+        {0.81250f, 245, 174, 21},  {0.84375f, 248, 200, 24},
+        {0.87500f, 249, 219, 42},  {0.90625f, 250, 227, 86},
+        {0.93750f, 252, 235, 133}, {0.96875f, 253, 243, 183},
+        {1.00000f, 254, 250, 213},
+    };
     for (int i = 0; i < 256; ++i) {
         const float t = static_cast<float>(i) / 255.0f;
         palette_lut_[0][i] =
@@ -216,6 +302,14 @@ void ThermoUI::buildPalettes() {
             colorAt(rainbow, sizeof(rainbow) / sizeof(rainbow[0]), t);
         palette_lut_[3][i] =
             colorAt(inferno, sizeof(inferno) / sizeof(inferno[0]), t);
+        palette_lut_[4][i] =
+            colorAt(hot_iron, sizeof(hot_iron) / sizeof(hot_iron[0]), t);
+        palette_lut_[5][i] =
+            colorAt(rainbow1, sizeof(rainbow1) / sizeof(rainbow1[0]), t);
+        palette_lut_[6][i] =
+            colorAt(rainbow2, sizeof(rainbow2) / sizeof(rainbow2[0]), t);
+        palette_lut_[7][i] =
+            colorAt(arctic, sizeof(arctic) / sizeof(arctic[0]), t);
     }
 }
 
@@ -223,7 +317,7 @@ void ThermoUI::drawThermalView(Canvas& canvas, const UiState& s, int x, int y,
                                int w, int h, bool full) {
     const auto& xt = full ? x_taps_full_ : x_taps_normal_;
     const auto& yt = full ? y_taps_full_ : y_taps_normal_;
-    const uint16_t* lut = palette_lut_[std::clamp(s.palette, 0, 3)];
+    const uint16_t* lut = palette_lut_[std::clamp(s.palette, 0, ThermoUI::paletteCount() - 1)];
     const float span = std::max(0.1f, s.range_hi - s.range_lo);
     const float inv_span = 1.0f / span;
     std::vector<float>& buf = full ? temp_full_ : temp_normal_;
@@ -493,7 +587,7 @@ void ThermoUI::render(Canvas& canvas, const UiState& s) {
         for (int yy = 40; yy <= 137; ++yy) {
             const float t = 1.0f - static_cast<float>(yy - 40) / 97.0f;
             const int idx = static_cast<int>(std::lround(t * 255.0f));
-            const uint16_t c = palette_lut_[std::clamp(s.palette, 0, 3)][idx];
+            const uint16_t c = palette_lut_[std::clamp(s.palette, 0, ThermoUI::paletteCount() - 1)][idx];
             canvas.pixel(312, yy, c);
             canvas.pixel(313, yy, c);
         }
