@@ -14,7 +14,7 @@ LDLIBS ?= -lfreetype -lpthread -lm $(LIBCAMERA_LIBS)
 
 TARGET = build/thermonano
 SRCS = src/main.cpp src/canvas.cpp src/ttf_text.cpp src/thermal.cpp \
-       src/enhance.cpp src/ui.cpp src/visible_camera.cpp \
+       src/enhance.cpp src/ui.cpp src/screenshot.cpp src/visible_camera.cpp \
        src/mlx90640_i2c.cpp
 OBJS = $(SRCS:src/%.cpp=build/%.o)
 VENDOR_C = vendor/mlx90640/MLX90640_API.c

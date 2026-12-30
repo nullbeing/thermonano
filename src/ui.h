@@ -52,6 +52,7 @@ public:
 
     bool loadFonts(const std::vector<std::string>& dirs);
     void render(Canvas& canvas, const UiState& state);
+    void drawToast(Canvas& canvas, const char* text, bool ok) const;
 
     static const char* paletteName(int index);
     static int paletteCount();

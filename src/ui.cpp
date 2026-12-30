@@ -602,9 +602,9 @@ void ThermoUI::drawHelp(Canvas& canvas, const UiState& s) const {
         for (int x = 0; x < kW; ++x) canvas.blendPixel(x, y, 0x0000, 0.62f);
     }
     const int x = 12;
-    const int y = 18;
+    const int y = 10;
     const int w = 296;
-    const int h = 134;
+    const int h = 150;
     canvas.fillRect(x, y, w, h, kPanelHi);
     canvas.hline(x, x + w - 1, y, kGridBright);
     canvas.hline(x, x + w - 1, y + h - 1, kGridBright);
@@ -629,6 +629,7 @@ void ThermoUI::drawHelp(Canvas& canvas, const UiState& s) const {
         {"A", "TOGGLE AUTO / HOLD RANGE"},
         {"X", "FLIP LEFT / RIGHT"},
         {"F", "FREEZE / UNFREEZE FRAME"},
+        {"P", "TAKE SCREENSHOT  (FN+P)"},
         {"M", "TOGGLE FULLSCREEN VIEW"},
         {"ESC", "SHORT HELP / HOLD EXIT"},
     };
@@ -638,13 +639,30 @@ void ThermoUI::drawHelp(Canvas& canvas, const UiState& s) const {
         drawText(canvas, font_body_, x + 70, baseline, row.action, kText);
         baseline += 10;
     }
-    canvas.hline(x + 12, x + w - 13, y + 106, kGridDim);
-    drawText(canvas, font_small_, x + 12, y + 119,
+    canvas.hline(x + 12, x + w - 13, y + 117, kGridDim);
+    drawText(canvas, font_small_, x + 12, y + 130,
              "DIFF+: TEMP+MED+BILAT+SOBEL  FUSION: CAM+THERMAL", kAccent,
              255);
-    drawText(canvas, font_small_, x + 12, y + 129,
+    drawText(canvas, font_small_, x + 12, y + 140,
              "DIFF: TEMP+MED  EDGE: MED+BILAT+SOBEL  RAW: OFF", kDim);
     (void)s;
+}
+
+void ThermoUI::drawToast(Canvas& canvas, const char* text, bool ok) const {
+    if (text == nullptr || *text == '\0') return;
+    const int tw = textWidth(font_bold9_, text);
+    const int w = tw + 20;
+    const int h = 24;
+    const int x = (kW - w) / 2;
+    const int y = (kH - h) / 2 - 8;
+    canvas.blendRect(x, y, w, h, kPanelHi, 0.90f);
+    const uint16_t border = ok ? kAccent : kRed;
+    canvas.hline(x, x + w - 1, y, border);
+    canvas.hline(x, x + w - 1, y + h - 1, border);
+    canvas.vline(x, y, y + h - 1, border);
+    canvas.vline(x + w - 1, y, y + h - 1, border);
+    drawText(canvas, font_bold9_, x + 10, y + 16, text,
+             ok ? kWhite : kRed);
 }
 
 void ThermoUI::drawNoSensor(Canvas& canvas, const UiState& s) {
@@ -804,7 +822,7 @@ void ThermoUI::render(Canvas& canvas, const UiState& s) {
     if (!s.sensor_ready) {
         drawNoSensor(canvas, s);
         drawText(canvas, font_small_, 5, 165,
-                 "H HELP  D MODE  N PAL  A RANGE  F FREEZE  M FULL  ESC EXIT",
+                 "H HELP  D MODE  N PAL  A RNG  F FRZ  P SNAP  M FULL  ESC",
                  kDim2);
         if (s.help) drawHelp(canvas, s);
         return;
@@ -907,7 +925,7 @@ void ThermoUI::render(Canvas& canvas, const UiState& s) {
 
     // Bottom hints.
     drawText(canvas, font_small_, 5, 165,
-             "H HELP  D MODE  N PAL  A RANGE  F FREEZE  M FULL  ESC EXIT",
+             "H HELP  D MODE  N PAL  A RNG  F FRZ  P SNAP  M FULL  ESC",
              kDim2);
 
     if (s.help) drawHelp(canvas, s);

@@ -1,5 +1,6 @@
 #include "canvas.h"
 #include "enhance.h"
+#include "screenshot.h"
 #include "thermal.h"
 #include "ui.h"
 #include "visible_camera.h"
@@ -314,7 +315,8 @@ void printUsage() {
         "thermonano - MLX90640 thermal camera for Cardputer Zero\n"
         "usage: thermonano [-k input_device] [-i i2c_device] [--address hex]\n"
         "keys: H help, D mode (DIFF+/DIFF/EDGE/RAW/FUSION), N palette, "
-        "A range, F freeze, M fullscreen, Esc help/back, hold Esc exit\n");
+        "A range, F freeze, M fullscreen, P/Fn+P screenshot, "
+        "Esc help/back, hold Esc exit\n");
 }
 
 }  // namespace
@@ -421,6 +423,9 @@ int main(int argc, char* argv[]) {
     double esc_down_at = 0.0;
     bool printed_first_frame = false;
     double next_ui_tick = 0.0;
+    bool screenshot_requested = false;
+    double toast_until = -1.0;
+    bool toast_ok = true;
     uint64_t visible_seq = 0;
     std::vector<uint16_t> visible_frame;
     int visible_w = 0;
@@ -482,6 +487,9 @@ int main(int argc, char* argv[]) {
                     }
                 } else if (ev.code == KEY_M) {
                     state.fullscreen = !state.fullscreen;
+                } else if (ev.code == KEY_P || ev.code == KEY_F12 ||
+                           ev.code == KEY_SYSRQ || ev.code == KEY_PRINT) {
+                    screenshot_requested = true;
                 }
             }
         }
@@ -611,6 +619,24 @@ int main(int argc, char* argv[]) {
             state.visible_h = state.visible_ready ? visible_h : 0;
             state.now = now;
             ui.render(canvas, state);
+            if (screenshot_requested) {
+                screenshot_requested = false;
+                const std::string path = tn::saveScreenshot(canvas);
+                if (!path.empty()) {
+                    std::printf("thermonano: screenshot %s\n", path.c_str());
+                    toast_ok = true;
+                } else {
+                    std::fprintf(stderr, "thermonano: screenshot failed\n");
+                    toast_ok = false;
+                }
+                toast_until = now + 1.6;
+            }
+            if (now < toast_until) {
+                ui.drawToast(canvas,
+                             toast_ok ? "SCREENSHOT SAVED"
+                                      : "SCREENSHOT FAILED",
+                             toast_ok);
+            }
             blitToFb(fb, canvas);
         }
 
