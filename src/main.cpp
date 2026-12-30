@@ -89,29 +89,63 @@ bool ensureParentDir(const std::string& path) {
     return true;
 }
 
-int loadSavedPalette(int fallback) {
-    const std::string path = configPath();
-    if (path.empty()) return fallback;
-    const int fd = open(path.c_str(), O_RDONLY | O_CLOEXEC);
-    if (fd < 0) return fallback;
-    char buf[128] = {0};
-    const ssize_t n = read(fd, buf, sizeof(buf) - 1);
-    close(fd);
-    if (n <= 0) return fallback;
-    const char* key = std::strstr(buf, "palette=");
-    if (key == nullptr) return fallback;
-    const int value = std::atoi(key + 8);
-    if (value < 0 || value >= tn::ThermoUI::paletteCount()) return fallback;
-    return value;
+struct AppConfig {
+    int palette = 0;
+    int fusion_dx = 0;
+    int fusion_dy = 0;
+    int fusion_zoom = 100;
+};
+
+void clampConfig(AppConfig& cfg) {
+    cfg.palette = std::clamp(cfg.palette, 0,
+                             tn::ThermoUI::paletteCount() - 1);
+    cfg.fusion_dx = std::clamp(cfg.fusion_dx, -60, 60);
+    cfg.fusion_dy = std::clamp(cfg.fusion_dy, -60, 60);
+    cfg.fusion_zoom = std::clamp(cfg.fusion_zoom, 60, 160);
 }
 
-bool savePalette(int palette) {
+AppConfig loadConfig() {
+    AppConfig cfg;
+    const std::string path = configPath();
+    if (path.empty()) return cfg;
+    const int fd = open(path.c_str(), O_RDONLY | O_CLOEXEC);
+    if (fd < 0) return cfg;
+    char buf[256] = {0};
+    const ssize_t n = read(fd, buf, sizeof(buf) - 1);
+    close(fd);
+    if (n <= 0) return cfg;
+    const char* line = buf;
+    while (line != nullptr && *line != '\0') {
+        const char* nl = std::strchr(line, '\n');
+        const size_t len =
+            nl != nullptr ? static_cast<size_t>(nl - line) : std::strlen(line);
+        if (len >= 8 && std::strncmp(line, "palette=", 8) == 0) {
+            cfg.palette = std::atoi(line + 8);
+        } else if (len >= 10 && std::strncmp(line, "fusion_dx=", 10) == 0) {
+            cfg.fusion_dx = std::atoi(line + 10);
+        } else if (len >= 10 && std::strncmp(line, "fusion_dy=", 10) == 0) {
+            cfg.fusion_dy = std::atoi(line + 10);
+        } else if (len >= 12 && std::strncmp(line, "fusion_zoom=", 12) == 0) {
+            cfg.fusion_zoom = std::atoi(line + 12);
+        }
+        if (nl == nullptr) break;
+        line = nl + 1;
+    }
+    clampConfig(cfg);
+    return cfg;
+}
+
+bool saveConfig(const AppConfig& input) {
+    AppConfig cfg = input;
+    clampConfig(cfg);
     const std::string path = configPath();
     if (path.empty() || !ensureParentDir(path)) return false;
     const std::string tmp = path + ".tmp";
-    char buf[64];
-    const int len =
-        std::snprintf(buf, sizeof(buf), "palette=%d\n", palette);
+    char buf[128];
+    const int len = std::snprintf(
+        buf, sizeof(buf),
+        "palette=%d\nfusion_dx=%d\nfusion_dy=%d\nfusion_zoom=%d\n",
+        cfg.palette, cfg.fusion_dx, cfg.fusion_dy, cfg.fusion_zoom);
     if (len <= 0 || len >= static_cast<int>(sizeof(buf))) return false;
     const int fd = open(tmp.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC,
                         0644);
@@ -127,6 +161,11 @@ bool savePalette(int palette) {
         return false;
     }
     return true;
+}
+
+AppConfig currentConfig(const tn::UiState& state) {
+    return AppConfig{state.palette, state.fusion_dx, state.fusion_dy,
+                     state.fusion_zoom};
 }
 
 bool openFramebuffer(Framebuffer& fb) {
@@ -392,9 +431,16 @@ int main(int argc, char* argv[]) {
     tn::VisibleCamera visible_camera;
     tn::ImageEnhancer enhancer;
     tn::UiState state;
-    state.palette = loadSavedPalette(0);
-    std::printf("thermonano: palette %d (%s)\n", state.palette,
-                tn::ThermoUI::paletteName(state.palette));
+    {
+        const AppConfig cfg = loadConfig();
+        state.palette = cfg.palette;
+        state.fusion_dx = cfg.fusion_dx;
+        state.fusion_dy = cfg.fusion_dy;
+        state.fusion_zoom = cfg.fusion_zoom;
+    }
+    std::printf("thermonano: palette %d (%s) align=%+d,%+d zoom=%d%%\n",
+                state.palette, tn::ThermoUI::paletteName(state.palette),
+                state.fusion_dx, state.fusion_dy, state.fusion_zoom);
     // Pre-warm the visible camera in the background so entering FUSION is
     // immediate instead of waiting for libcamera to start.
     visible_camera.start();
@@ -426,6 +472,7 @@ int main(int argc, char* argv[]) {
     bool screenshot_requested = false;
     double toast_until = -1.0;
     bool toast_ok = true;
+    std::string toast_text;
     uint64_t visible_seq = 0;
     std::vector<uint16_t> visible_frame;
     int visible_w = 0;
@@ -468,10 +515,34 @@ int main(int argc, char* argv[]) {
                 } else if (ev.code == KEY_N || ev.code == KEY_C) {
                     state.palette =
                         (state.palette + 1) % tn::ThermoUI::paletteCount();
-                    if (!savePalette(state.palette)) {
+                    if (!saveConfig(currentConfig(state))) {
                         std::fprintf(stderr,
                                      "thermonano: cannot save palette config\n");
                     }
+                } else if (state.mode == tn::DiffMode::Fusion &&
+                           (ev.code == KEY_J || ev.code == KEY_L ||
+                            ev.code == KEY_I || ev.code == KEY_K ||
+                            ev.code == KEY_U || ev.code == KEY_O)) {
+                    if (ev.code == KEY_J) state.fusion_dx -= 2;
+                    if (ev.code == KEY_L) state.fusion_dx += 2;
+                    if (ev.code == KEY_I) state.fusion_dy -= 2;
+                    if (ev.code == KEY_K) state.fusion_dy += 2;
+                    if (ev.code == KEY_U) state.fusion_zoom -= 2;
+                    if (ev.code == KEY_O) state.fusion_zoom += 2;
+                    state.fusion_dx = std::clamp(state.fusion_dx, -60, 60);
+                    state.fusion_dy = std::clamp(state.fusion_dy, -60, 60);
+                    state.fusion_zoom = std::clamp(state.fusion_zoom, 60, 160);
+                    if (!saveConfig(currentConfig(state))) {
+                        std::fprintf(stderr,
+                                     "thermonano: cannot save fusion config\n");
+                    }
+                    char msg[64];
+                    std::snprintf(msg, sizeof(msg),
+                                  "ALIGN X%+d Y%+d Z%d", state.fusion_dx,
+                                  state.fusion_dy, state.fusion_zoom);
+                    toast_text = msg;
+                    toast_ok = true;
+                    toast_until = now + 1.2;
                 } else if (ev.code == KEY_A) {
                     state.auto_range = !state.auto_range;
                     range_snap = true;
@@ -625,17 +696,16 @@ int main(int argc, char* argv[]) {
                 if (!path.empty()) {
                     std::printf("thermonano: screenshot %s\n", path.c_str());
                     toast_ok = true;
+                    toast_text = "SCREENSHOT SAVED";
                 } else {
                     std::fprintf(stderr, "thermonano: screenshot failed\n");
                     toast_ok = false;
+                    toast_text = "SCREENSHOT FAILED";
                 }
                 toast_until = now + 1.6;
             }
             if (now < toast_until) {
-                ui.drawToast(canvas,
-                             toast_ok ? "SCREENSHOT SAVED"
-                                      : "SCREENSHOT FAILED",
-                             toast_ok);
+                ui.drawToast(canvas, toast_text.c_str(), toast_ok);
             }
             blitToFb(fb, canvas);
         }

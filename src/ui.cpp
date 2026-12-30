@@ -16,16 +16,15 @@ constexpr int kBottomY = 152;
 constexpr int kPanelX = 190;
 constexpr float kPi = 3.14159265358979323846f;
 
-// Fusion field-of-view alignment. The MLX90640 (110x75 deg wide-angle module)
-// sees a much wider scene than the IMX219 (about 67x53 deg, 79.3 deg
-// diagonal). In FUSION mode the thermal frame is centre-cropped to the
-// camera's angular coverage so both images have matching scale and edges.
-constexpr float kThermalFovH = 110.0f;
-constexpr float kThermalFovV = 75.0f;
-constexpr float kVisibleFovH = 66.9f;
-constexpr float kVisibleFovV = 52.8f;
-constexpr float kFusionCropX = kVisibleFovH / kThermalFovH;
-constexpr float kFusionCropY = kVisibleFovV / kThermalFovV;
+// Fusion field-of-view alignment, calibrated from real Cardputer Zero
+// screenshots with the 110x75 deg MLX90640 and the IMX219 preview. The crop
+// fraction selects the central part of the thermal array and the offsets nudge
+// its optical centre (source pixels). The visible frame can then be fine-tuned
+// live with J/L (X), I/K (Y) and U/O (zoom).
+constexpr float kFusionCropX = 0.79f;
+constexpr float kFusionCropY = 0.74f;
+constexpr float kFusionOffsetX = -0.87f;
+constexpr float kFusionOffsetY = 0.60f;
 
 constexpr uint16_t kBgTop = rgb565(2, 7, 10);
 constexpr uint16_t kBgBot = rgb565(5, 16, 20);
@@ -168,9 +167,10 @@ bool ThermoUI::loadFonts(const std::vector<std::string>& dirs) {
 
 void ThermoUI::buildTaps() {
     auto build = [](std::vector<Tap>& out, int out_size, int src_size,
-                    float fraction) {
+                    float fraction, float offset) {
         out.resize(static_cast<size_t>(out_size));
-        const float center = (static_cast<float>(src_size) - 1.0f) * 0.5f;
+        const float center =
+            (static_cast<float>(src_size) - 1.0f) * 0.5f + offset;
         const float span = static_cast<float>(src_size) * fraction;
         for (int p = 0; p < out_size; ++p) {
             const float s =
@@ -196,14 +196,14 @@ void ThermoUI::buildTaps() {
             out[static_cast<size_t>(p)] = tap;
         }
     };
-    build(x_taps_normal_, 176, kCols, 1.0f);
-    build(y_taps_normal_, 132, kRows, 1.0f);
-    build(x_taps_full_, 224, kCols, 1.0f);
-    build(y_taps_full_, 168, kRows, 1.0f);
-    build(x_taps_fusion_normal_, 176, kCols, kFusionCropX);
-    build(y_taps_fusion_normal_, 132, kRows, kFusionCropY);
-    build(x_taps_fusion_full_, 224, kCols, kFusionCropX);
-    build(y_taps_fusion_full_, 168, kRows, kFusionCropY);
+    build(x_taps_normal_, 176, kCols, 1.0f, 0.0f);
+    build(y_taps_normal_, 132, kRows, 1.0f, 0.0f);
+    build(x_taps_full_, 224, kCols, 1.0f, 0.0f);
+    build(y_taps_full_, 168, kRows, 1.0f, 0.0f);
+    build(x_taps_fusion_normal_, 176, kCols, kFusionCropX, kFusionOffsetX);
+    build(y_taps_fusion_normal_, 132, kRows, kFusionCropY, kFusionOffsetY);
+    build(x_taps_fusion_full_, 224, kCols, kFusionCropX, kFusionOffsetX);
+    build(y_taps_fusion_full_, 168, kRows, kFusionCropY, kFusionOffsetY);
 }
 
 void ThermoUI::buildPalettes() {
@@ -385,17 +385,27 @@ void ThermoUI::drawThermalView(Canvas& canvas, const UiState& s, int x, int y,
         fusion_blur_.resize(count);
         const int vw = s.visible_w;
         const int vh = s.visible_h;
+        const float zoom =
+            static_cast<float>(std::clamp(s.fusion_zoom, 60, 160)) / 100.0f;
+        const float disp_cx = static_cast<float>(w) * 0.5f;
+        const float disp_cy = static_cast<float>(h) * 0.5f;
         for (int py = 0; py < h; ++py) {
-            const float fy = std::clamp(
-                (static_cast<float>(py) + 0.5f) * vh / h - 0.5f, 0.0f,
-                static_cast<float>(vh - 1));
+            const float sy_disp =
+                disp_cy + (static_cast<float>(py) + 0.5f - disp_cy -
+                           static_cast<float>(s.fusion_dy)) /
+                              zoom;
+            const float fy = std::clamp(sy_disp * vh / h - 0.5f, 0.0f,
+                                        static_cast<float>(vh - 1));
             const int y0 = static_cast<int>(std::floor(fy));
             const int y1 = std::min(vh - 1, y0 + 1);
             const float wy = fy - y0;
             for (int px = 0; px < w; ++px) {
-                const float fx = std::clamp(
-                    (static_cast<float>(px) + 0.5f) * vw / w - 0.5f, 0.0f,
-                    static_cast<float>(vw - 1));
+                const float sx_disp =
+                    disp_cx + (static_cast<float>(px) + 0.5f - disp_cx -
+                               static_cast<float>(s.fusion_dx)) /
+                                  zoom;
+                const float fx = std::clamp(sx_disp * vw / w - 0.5f, 0.0f,
+                                            static_cast<float>(vw - 1));
                 const int x0 = static_cast<int>(std::floor(fx));
                 const int x1 = std::min(vw - 1, x0 + 1);
                 const float wx = fx - x0;
@@ -522,14 +532,26 @@ void ThermoUI::drawMarkers(Canvas& canvas, const UiState& s, int x, int y,
 
     const bool fusion_mode = (s.mode == DiffMode::Fusion);
     auto mapX = [&](int col) {
-        float u = (static_cast<float>(col) + 0.5f) / kCols;
-        if (fusion_mode) u = 0.5f + (u - 0.5f) / kFusionCropX;
-        return x + static_cast<int>(u * w);
+        float p_norm = (static_cast<float>(col) + 0.5f) / kCols;
+        if (fusion_mode) {
+            p_norm = 0.5f +
+                     (static_cast<float>(col) -
+                      (static_cast<float>(kCols) - 1.0f) * 0.5f -
+                      kFusionOffsetX) /
+                         (static_cast<float>(kCols) * kFusionCropX);
+        }
+        return x + static_cast<int>(p_norm * w);
     };
     auto mapY = [&](int row) {
-        float v = (static_cast<float>(row) + 0.5f) / kRows;
-        if (fusion_mode) v = 0.5f + (v - 0.5f) / kFusionCropY;
-        return y + static_cast<int>(v * h);
+        float p_norm = (static_cast<float>(row) + 0.5f) / kRows;
+        if (fusion_mode) {
+            p_norm = 0.5f +
+                     (static_cast<float>(row) -
+                      (static_cast<float>(kRows) - 1.0f) * 0.5f -
+                      kFusionOffsetY) /
+                         (static_cast<float>(kRows) * kFusionCropY);
+        }
+        return y + static_cast<int>(p_norm * h);
     };
     int max_px = mapX(s.max_x);
     int max_py = mapY(s.max_y);
@@ -601,10 +623,30 @@ void ThermoUI::drawHelp(Canvas& canvas, const UiState& s) const {
     for (int y = 0; y < kH; ++y) {
         for (int x = 0; x < kW; ++x) canvas.blendPixel(x, y, 0x0000, 0.62f);
     }
+    struct Row {
+        const char* key;
+        const char* action;
+    };
+    static const Row base_rows[] = {
+        {"H", "TOGGLE HELP"},
+        {"D", "CYCLE DISPLAY MODE"},
+        {"N", "CYCLE THERMAL PALETTE"},
+        {"A", "TOGGLE AUTO / HOLD RANGE"},
+        {"X", "FLIP LEFT / RIGHT"},
+        {"F", "FREEZE / UNFREEZE FRAME"},
+        {"M", "TOGGLE FULLSCREEN VIEW"},
+        {"P", "TAKE SCREENSHOT  (FN+P)"},
+        {"ESC", "SHORT HELP / HOLD EXIT"},
+    };
+    static const Row align_row = {"IJKL U/O", "FUSION NUDGE / ZOOM"};
+    const bool fusion_mode = (s.mode == DiffMode::Fusion);
+    const int row_count =
+        static_cast<int>(sizeof(base_rows) / sizeof(base_rows[0])) +
+        (fusion_mode ? 1 : 0);
     const int x = 12;
-    const int y = 10;
     const int w = 296;
-    const int h = 150;
+    const int h = row_count * 10 + 54;
+    const int y = std::max(4, (kH - h) / 2);
     canvas.fillRect(x, y, w, h, kPanelHi);
     canvas.hline(x, x + w - 1, y, kGridBright);
     canvas.hline(x, x + w - 1, y + h - 1, kGridBright);
@@ -618,32 +660,27 @@ void ThermoUI::drawHelp(Canvas& canvas, const UiState& s) const {
                   kDim);
     canvas.hline(x + 12, x + w - 13, y + 22, kGrid);
 
-    struct Row {
-        const char* key;
-        const char* action;
-    };
-    static const Row rows[] = {
-        {"H", "TOGGLE HELP"},
-        {"D", "CYCLE DISPLAY MODE"},
-        {"N", "CYCLE THERMAL PALETTE"},
-        {"A", "TOGGLE AUTO / HOLD RANGE"},
-        {"X", "FLIP LEFT / RIGHT"},
-        {"F", "FREEZE / UNFREEZE FRAME"},
-        {"P", "TAKE SCREENSHOT  (FN+P)"},
-        {"M", "TOGGLE FULLSCREEN VIEW"},
-        {"ESC", "SHORT HELP / HOLD EXIT"},
-    };
-    int baseline = y + 33;
-    for (const Row& row : rows) {
+    auto drawRow = [&](const Row& row, int baseline) {
         drawText(canvas, font_bold9_, x + 12, baseline, row.key, kAmber);
         drawText(canvas, font_body_, x + 70, baseline, row.action, kText);
+    };
+    int baseline = y + 33;
+    const int base_count =
+        static_cast<int>(sizeof(base_rows) / sizeof(base_rows[0]));
+    for (int i = 0; i < base_count; ++i) {
+        if (fusion_mode && i == base_count - 1) {
+            drawRow(align_row, baseline);
+            baseline += 10;
+        }
+        drawRow(base_rows[i], baseline);
         baseline += 10;
     }
-    canvas.hline(x + 12, x + w - 13, y + 117, kGridDim);
-    drawText(canvas, font_small_, x + 12, y + 130,
+    const int footer_y = y + 33 + row_count * 10 - 7 + 13;
+    canvas.hline(x + 12, x + w - 13, footer_y - 13, kGridDim);
+    drawText(canvas, font_small_, x + 12, footer_y,
              "DIFF+: TEMP+MED+BILAT+SOBEL  FUSION: CAM+THERMAL", kAccent,
              255);
-    drawText(canvas, font_small_, x + 12, y + 140,
+    drawText(canvas, font_small_, x + 12, footer_y + 10,
              "DIFF: TEMP+MED  EDGE: MED+BILAT+SOBEL  RAW: OFF", kDim);
     (void)s;
 }

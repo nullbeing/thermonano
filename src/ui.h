@@ -35,6 +35,9 @@ struct UiState {
     const uint16_t* visible_rgb = nullptr;
     int visible_w = 0;
     int visible_h = 0;
+    int fusion_dx = 0;
+    int fusion_dy = 0;
+    int fusion_zoom = 100;
     bool freeze = false;
     bool auto_range = true;
     bool fullscreen = false;
