@@ -107,18 +107,23 @@ inline void decode565(uint16_t p, int& r, int& g, int& b) {
     b = (p & 0x1F) * 255 / 31;
 }
 
+// Prefer the same Noto Sans CJK Medium font used by the native CameraApp;
+// fall back to the bundled IBM Plex Mono if the system font is unavailable.
 const char* const kMediumNames[] = {
-    "IBMPlexMono-Medium.ttf", "IBMPlexMono-Regular.ttf", "DejaVuSansMono.ttf",
+    "NotoSansCJK-Medium.ttc", "NotoSansCJK-Regular.ttc",
+    "IBMPlexMono-Medium.ttf", "IBMPlexMono-Regular.ttf",
+    "DejaVuSansMono.ttf",
 };
 const char* const kBoldNames[] = {
+    "NotoSansCJK-Medium.ttc", "NotoSansCJK-Regular.ttc",
     "IBMPlexMono-SemiBold.ttf", "IBMPlexMono-Bold.ttf",
     "DejaVuSansMono-Bold.ttf",
 };
 
 bool loadFont(TtfText& font, const std::vector<std::string>& dirs,
               const char* const* names, size_t names_count, int px) {
-    for (const std::string& dir : dirs) {
-        for (size_t i = 0; i < names_count; ++i) {
+    for (size_t i = 0; i < names_count; ++i) {
+        for (const std::string& dir : dirs) {
             const std::string path = dir + "/" + names[i];
             if (font.load(path.c_str(), px)) return true;
         }
@@ -778,9 +783,9 @@ void ThermoUI::render(Canvas& canvas, const UiState& s) {
         }
 
         // Right HUD column with a wide colour bar and temperature ticks.
-        drawText(canvas, font_bold9_, 275, 15,
+        drawText(canvas, font_bold9_, 272, 15,
                  s.fusion ? "FUSION" : diffModeName(s.mode), kAccent);
-        drawText(canvas, font_small_, 275, 26, paletteName(s.palette), kDim);
+        drawText(canvas, font_small_, 272, 26, paletteName(s.palette), kDim);
         const int bar_x = 306;
         const int bar_y = 36;
         const int bar_w = 10;
@@ -794,11 +799,6 @@ void ThermoUI::render(Canvas& canvas, const UiState& s) {
             canvas.fillRect(bar_x, bar_y + yy, bar_w, 1,
                             palette_lut_[palette_idx][idx]);
         }
-        canvas.hline(bar_x - 1, bar_x + bar_w, bar_y - 1, kGridBright);
-        canvas.hline(bar_x - 1, bar_x + bar_w, bar_y + bar_h, kGridBright);
-        canvas.vline(bar_x - 1, bar_y - 1, bar_y + bar_h, kGridBright);
-        canvas.vline(bar_x + bar_w, bar_y - 1, bar_y + bar_h, kGridBright);
-
         const float span = std::max(0.1f, s.range_hi - s.range_lo);
         for (int i = 0; i <= 8; ++i) {
             const int tick_y =
@@ -816,7 +816,7 @@ void ThermoUI::render(Canvas& canvas, const UiState& s) {
                               kText);
             }
         }
-        drawText(canvas, font_small_, 275, 161, "M VIEW", kDim2);
+        drawText(canvas, font_small_, 272, 161, "M VIEW", kDim2);
         if (s.help) drawHelp(canvas, s);
         return;
     }

@@ -412,6 +412,7 @@ int main(int argc, char* argv[]) {
     tn::ThermoUI ui;
     const std::string exe_dir = executableDir();
     std::vector<std::string> font_dirs = {
+        "/usr/share/fonts/opentype/noto",
         exe_dir + "/../share/thermonano/fonts",
         "/usr/share/APPLaunch/share/thermonano/fonts",
         "/usr/share/fonts/truetype/ibm-plex",
