@@ -777,22 +777,44 @@ void ThermoUI::render(Canvas& canvas, const UiState& s) {
             drawText(canvas, font_small_, 3, 68, "SENSOR", kRed);
         }
 
-        // Right HUD column.
+        // Right HUD column with a wide colour bar and temperature ticks.
         drawText(canvas, font_bold9_, 275, 15,
                  s.fusion ? "FUSION" : diffModeName(s.mode), kAccent);
         drawText(canvas, font_small_, 275, 26, paletteName(s.palette), kDim);
-        drawTextRight(canvas, font_small_, 309, 37, "HI", kAmber);
-        drawTextRight(canvas, font_small_, 309, 149, "LO", kAccent);
-        canvas.hline(310, 315, 39, kGridDim);
-        canvas.hline(310, 315, 138, kGridDim);
-        canvas.vline(311, 40, 137, kGridDim);
-        canvas.vline(314, 40, 137, kGridDim);
-        for (int yy = 40; yy <= 137; ++yy) {
-            const float t = 1.0f - static_cast<float>(yy - 40) / 97.0f;
+        const int bar_x = 306;
+        const int bar_y = 36;
+        const int bar_w = 10;
+        const int bar_h = 110;
+        const int palette_idx =
+            std::clamp(s.palette, 0, ThermoUI::paletteCount() - 1);
+        for (int yy = 0; yy < bar_h; ++yy) {
+            const float t = 1.0f - static_cast<float>(yy) /
+                                      static_cast<float>(bar_h - 1);
             const int idx = static_cast<int>(std::lround(t * 255.0f));
-            const uint16_t c = palette_lut_[std::clamp(s.palette, 0, ThermoUI::paletteCount() - 1)][idx];
-            canvas.pixel(312, yy, c);
-            canvas.pixel(313, yy, c);
+            canvas.fillRect(bar_x, bar_y + yy, bar_w, 1,
+                            palette_lut_[palette_idx][idx]);
+        }
+        canvas.hline(bar_x - 1, bar_x + bar_w, bar_y - 1, kGridBright);
+        canvas.hline(bar_x - 1, bar_x + bar_w, bar_y + bar_h, kGridBright);
+        canvas.vline(bar_x - 1, bar_y - 1, bar_y + bar_h, kGridBright);
+        canvas.vline(bar_x + bar_w, bar_y - 1, bar_y + bar_h, kGridBright);
+
+        const float span = std::max(0.1f, s.range_hi - s.range_lo);
+        for (int i = 0; i <= 8; ++i) {
+            const int tick_y =
+                bar_y + static_cast<int>(std::lround(
+                            static_cast<float>(i) * (bar_h - 1) / 8.0f));
+            const bool major = (i % 2) == 0;
+            canvas.hline(major ? 302 : 303, 304, tick_y,
+                         major ? kDim : kGridBright);
+            if (major) {
+                const float t =
+                    1.0f - static_cast<float>(i) / 8.0f;
+                const float temp = s.range_lo + span * t;
+                std::snprintf(buf, sizeof(buf), "%.0f°C", temp);
+                drawTextRight(canvas, font_small_, 300, tick_y + 3, buf,
+                              kText);
+            }
         }
         drawText(canvas, font_small_, 275, 161, "M VIEW", kDim2);
         if (s.help) drawHelp(canvas, s);
