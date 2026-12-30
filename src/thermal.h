@@ -44,7 +44,13 @@ public:
     float ambient_c() const { return ambient_c_; }
     float vdd() const { return vdd_; }
 
+    // MLX90640 pixel order can be mirrored depending on mounting; default
+    // mirrors horizontally to match the Cardputer Zero screen orientation.
+    void setFlipH(bool flip) { flip_h_ = flip; }
+    bool flipH() const { return flip_h_; }
+
 private:
+    bool flip_h_ = true;
     bool ready_ = false;
     uint8_t address_ = 0x33;
     paramsMLX90640 params_{};

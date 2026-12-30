@@ -386,6 +386,10 @@ int main(int argc, char* argv[]) {
                 } else if (ev.code == KEY_A) {
                     state.auto_range = !state.auto_range;
                     range_snap = true;
+                } else if (ev.code == KEY_X) {
+                    camera.setFlipH(!camera.flipH());
+                    enhancer.reset();
+                    range_snap = true;
                 } else if (ev.code == KEY_F) {
                     state.freeze = !state.freeze;
                     if (!state.freeze) {

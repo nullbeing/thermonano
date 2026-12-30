@@ -45,6 +45,7 @@ public:
 
 private:
     void spatialDiff(const float src[kPixels], float dst[kPixels]);
+    void bilateral(const float src[kPixels], float dst[kPixels]);
     void edgeEnhance(const float src[kPixels], float dst[kPixels]);
 
     DiffMode mode_ = DiffMode::DiffPlus;

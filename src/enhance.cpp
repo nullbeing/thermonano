@@ -58,7 +58,8 @@ void ImageEnhancer::process(const float in[kPixels], float out[kPixels],
         for (int i = 0; i < kPixels; ++i) prev_raw_[i] = in[i];
         have_prev_ = true;
         spatialDiff(in, med_);
-        edgeEnhance(med_, out);
+        bilateral(med_, tmp_);
+        edgeEnhance(tmp_, out);
         return;
     }
 
@@ -92,7 +93,8 @@ void ImageEnhancer::process(const float in[kPixels], float out[kPixels],
 
     if (mode_ == DiffMode::DiffPlus) {
         spatialDiff(smooth_, med_);
-        edgeEnhance(med_, out);
+        bilateral(med_, tmp_);
+        edgeEnhance(tmp_, out);
     } else {
         spatialDiff(smooth_, out);
     }
@@ -110,6 +112,35 @@ void ImageEnhancer::spatialDiff(const float src[kPixels], float dst[kPixels]) {
             const float u = src[clampY(y - 1) * kCols + x];
             const float d = src[clampY(y + 1) * kCols + x];
             dst[i] = median5(c, l, r, u, d);
+        }
+    }
+}
+
+void ImageEnhancer::bilateral(const float src[kPixels], float dst[kPixels]) {
+    // 3x3 edge-preserving bilateral filter: smooths flat/noisy regions while
+    // keeping warm-hand outlines and finger gaps sharp.
+    constexpr float kSigmaRange = 1.5f;  // deg C
+    const float inv2r = 1.0f / (2.0f * kSigmaRange * kSigmaRange);
+    for (int y = 0; y < kRows; ++y) {
+        for (int x = 0; x < kCols; ++x) {
+            const float center = src[y * kCols + x];
+            float sum = 0.0f;
+            float weight_sum = 0.0f;
+            for (int oy = -1; oy <= 1; ++oy) {
+                const int yy = clampY(y + oy);
+                const float wsy = (oy == 0) ? 1.0f : 0.60653066f;
+                for (int ox = -1; ox <= 1; ++ox) {
+                    const int xx = clampX(x + ox);
+                    const float wsx = (ox == 0) ? 1.0f : 0.60653066f;
+                    const float v = src[yy * kCols + xx];
+                    const float dv = v - center;
+                    const float w = wsx * wsy * std::exp(-(dv * dv) * inv2r);
+                    sum += v * w;
+                    weight_sum += w;
+                }
+            }
+            dst[y * kCols + x] =
+                weight_sum > 1e-6f ? sum / weight_sum : center;
         }
     }
 }
@@ -133,8 +164,8 @@ void ImageEnhancer::edgeEnhance(const float src[kPixels],
     // little gain (noise stays quiet); real edges get a crisp boost.
     constexpr float kGradLow = 0.35f;
     constexpr float kGradHigh = 1.60f;
-    constexpr float kAmount = 0.58f;
-    constexpr float kMaxBoost = 1.6f;
+    constexpr float kAmount = 0.66f;
+    constexpr float kMaxBoost = 1.8f;
     for (int y = 0; y < kRows; ++y) {
         const int ym = clampY(y - 1);
         const int yp = clampY(y + 1);

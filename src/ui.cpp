@@ -104,6 +104,8 @@ bool loadFont(TtfText& font, const std::vector<std::string>& dirs,
 ThermoUI::ThermoUI() {
     buildTaps();
     buildPalettes();
+    temp_normal_.resize(176 * 132);
+    temp_full_.resize(224 * 168);
 }
 
 const char* ThermoUI::paletteName(int index) {
@@ -205,11 +207,13 @@ void ThermoUI::drawThermalView(Canvas& canvas, const UiState& s, int x, int y,
     const uint16_t* lut = palette_lut_[std::clamp(s.palette, 0, 3)];
     const float span = std::max(0.1f, s.range_hi - s.range_lo);
     const float inv_span = 1.0f / span;
-    uint16_t* fb = canvas.data();
-    const int stride = canvas.width();
+    std::vector<float>& buf = full ? temp_full_ : temp_normal_;
+    if (static_cast<int>(buf.size()) < w * h) buf.resize(static_cast<size_t>(w) * h);
+
+    // Pass 1: Catmull-Rom bicubic upscale of the 32x24 temperature field.
     for (int py = 0; py < h; ++py) {
         const Tap& ty = yt[static_cast<size_t>(py)];
-        uint16_t* row = fb + static_cast<size_t>(y + py) * stride + x;
+        float* orow = buf.data() + static_cast<size_t>(py) * w;
         for (int px = 0; px < w; ++px) {
             const Tap& tx = xt[static_cast<size_t>(px)];
             float v = 0.0f;
@@ -221,9 +225,42 @@ void ThermoUI::drawThermalView(Canvas& canvas, const UiState& s, int x, int y,
                     v += wy * tx.w[i] * src[tx.idx[i]];
                 }
             }
+            orow[px] = v;
+        }
+    }
+
+    // Pass 2: high-resolution unsharp sharpen (helps finger/hand contours
+    // look crisp and smooth after bicubic upscaling), then palette map.
+    const bool sharpen =
+        (s.mode == DiffMode::DiffPlus || s.mode == DiffMode::Edge);
+    uint16_t* fb = canvas.data();
+    const int stride = canvas.width();
+    for (int py = 0; py < h; ++py) {
+        uint16_t* dst = fb + static_cast<size_t>(y + py) * stride + x;
+        const int ym = std::max(0, py - 1);
+        const int yp = std::min(h - 1, py + 1);
+        for (int px = 0; px < w; ++px) {
+            float v = buf[static_cast<size_t>(py) * w + px];
+            if (sharpen) {
+                const int xm = std::max(0, px - 1);
+                const int xp = std::min(w - 1, px + 1);
+                const float sum =
+                    buf[static_cast<size_t>(ym) * w + xm] +
+                    buf[static_cast<size_t>(ym) * w + px] +
+                    buf[static_cast<size_t>(ym) * w + xp] +
+                    buf[static_cast<size_t>(py) * w + xm] +
+                    buf[static_cast<size_t>(py) * w + px] +
+                    buf[static_cast<size_t>(py) * w + xp] +
+                    buf[static_cast<size_t>(yp) * w + xm] +
+                    buf[static_cast<size_t>(yp) * w + px] +
+                    buf[static_cast<size_t>(yp) * w + xp];
+                float delta = (v - sum / 9.0f) * 0.42f;
+                delta = std::clamp(delta, -1.5f, 1.5f);
+                v += delta;
+            }
             const float t = std::clamp((v - s.range_lo) * inv_span, 0.0f, 1.0f);
             const int idx = static_cast<int>(std::lround(t * 255.0f));
-            row[px] = lut[idx];
+            dst[px] = lut[idx];
         }
     }
 }
@@ -258,6 +295,60 @@ void ThermoUI::drawMarkers(Canvas& canvas, const UiState& s, int x, int y,
     canvas.blendPixel(max_px, max_py, kWhite, 0.95f);
     canvas.blendRing(min_px, min_py, 5, kAccent, 0.90f);
     canvas.blendPixel(min_px, min_py, kAccentHi, 0.95f);
+
+    // Dynamic max/min temperature labels next to their markers.
+    char htext[24];
+    char ltext[24];
+    std::snprintf(htext, sizeof(htext), "%.1f°C", s.max_c);
+    std::snprintf(ltext, sizeof(ltext), "%.1f°C", s.min_c);
+    const int hlw = textWidth(font_small_, htext);
+    const int llw = textWidth(font_small_, ltext);
+
+    struct Box {
+        int x, y, w, h;
+    };
+    auto overlaps = [](const Box& a, const Box& b) {
+        return a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h &&
+               a.y + a.h > b.y;
+    };
+    auto boxAt = [](int lx, int ly, int lw) {
+        return Box{lx - 2, ly - 8, lw + 4, 11};
+    };
+    auto place = [&](int px, int py, int lw, bool prefer_above,
+                     const Box* avoid, int& out_x, int& out_y) -> bool {
+        for (int i = 0; i < 2; ++i) {
+            const bool above = (i == 0) ? prefer_above : !prefer_above;
+            const int ly = above ? py - 10 : py + 17;
+            int lx = px - lw / 2;
+            lx = std::clamp(lx, x + 2, x + w - lw - 2);
+            const int cly = std::clamp(ly, y + 9, y + h - 4);
+            const Box b = boxAt(lx, cly, lw);
+            if (avoid != nullptr && overlaps(b, *avoid)) continue;
+            out_x = lx;
+            out_y = cly;
+            return true;
+        }
+        return false;
+    };
+    auto drawLabel = [&](int lx, int ly, int lw, const char* text,
+                         uint16_t color) {
+        canvas.blendRect(lx - 2, ly - 8, lw + 4, 11, kBgTop, 0.78f);
+        canvas.hline(lx - 2, lx + lw + 1, ly + 3, color);
+        drawText(canvas, font_small_, lx, ly, text, color);
+    };
+
+    int hx = max_px, hy = max_py;
+    bool hot_ok = place(max_px, max_py, hlw, true, nullptr, hx, hy);
+    Box hot_box = boxAt(hx, hy, hlw);
+    if (hot_ok) drawLabel(hx, hy, hlw, htext, kAmber);
+
+    int lx = min_px, ly = min_py;
+    bool cold_ok = place(min_px, min_py, llw, false, &hot_box, lx, ly);
+    if (!cold_ok) {
+        lx = std::clamp(min_px - llw / 2, x + 2, x + w - llw - 2);
+        ly = std::clamp(min_py + 17, y + 9, y + h - 4);
+    }
+    drawLabel(lx, ly, llw, ltext, kAccent);
 }
 
 void ThermoUI::drawHelp(Canvas& canvas, const UiState& s) const {
@@ -290,6 +381,7 @@ void ThermoUI::drawHelp(Canvas& canvas, const UiState& s) const {
         {"D", "CYCLE DIFF FILTER"},
         {"N", "CYCLE THERMAL PALETTE"},
         {"A", "TOGGLE AUTO / HOLD RANGE"},
+        {"X", "FLIP LEFT / RIGHT"},
         {"F", "FREEZE / UNFREEZE FRAME"},
         {"M", "TOGGLE FULLSCREEN VIEW"},
         {"ESC", "SHORT HELP / HOLD EXIT"},
@@ -301,11 +393,11 @@ void ThermoUI::drawHelp(Canvas& canvas, const UiState& s) const {
         baseline += 10;
     }
     canvas.hline(x + 12, x + w - 13, y + 106, kGridDim);
-    drawText(canvas, font_small_, x + 12, y + 117,
-             "DIFF+ : TEMPORAL DIFF + 5-PT MEDIAN + SOBEL EDGE", kAccent,
+    drawText(canvas, font_small_, x + 12, y + 119,
+             "DIFF+ : TEMPORAL DIFF + MEDIAN + BILATERAL + SOBEL", kAccent,
              230);
-    drawText(canvas, font_small_, x + 12, y + 127,
-             "DIFF : TEMPORAL+MEDIAN  EDGE : SOBEL  RAW : OFF", kDim);
+    drawText(canvas, font_small_, x + 12, y + 129,
+             "DIFF : TEMP+MEDIAN  EDGE : BILATERAL+SOBEL  RAW : OFF", kDim);
     (void)s;
 }
 

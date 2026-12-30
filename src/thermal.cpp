@@ -93,6 +93,14 @@ bool MlxCamera::readFrame(ThermalFrame& out, std::string& error) {
     out.vdd = vdd_;
 
     std::memcpy(out.temp, combined_, sizeof(combined_));
+    if (flip_h_) {
+        for (int y = 0; y < kRows; ++y) {
+            float* row = out.temp + y * kCols;
+            for (int x = 0; x < kCols / 2; ++x) {
+                std::swap(row[x], row[kCols - 1 - x]);
+            }
+        }
+    }
     float min_v = 1e9f;
     float max_v = -1e9f;
     float sum = 0.0f;
@@ -100,7 +108,7 @@ bool MlxCamera::readFrame(ThermalFrame& out, std::string& error) {
     out.max_x = out.max_y = out.min_x = out.min_y = 0;
     for (int y = 0; y < kRows; ++y) {
         for (int x = 0; x < kCols; ++x) {
-            const float v = combined_[y * kCols + x];
+            const float v = out.temp[y * kCols + x];
             if (!std::isfinite(v) || v < -40.0f || v > 300.0f) continue;
             if (v < min_v) {
                 min_v = v;
@@ -126,10 +134,10 @@ bool MlxCamera::readFrame(ThermalFrame& out, std::string& error) {
     out.min_c = min_v;
     out.max_c = max_v;
     out.avg_c = sum / static_cast<float>(n);
-    const float c0 = combined_[11 * kCols + 15];
-    const float c1 = combined_[11 * kCols + 16];
-    const float c2 = combined_[12 * kCols + 15];
-    const float c3 = combined_[12 * kCols + 16];
+    const float c0 = out.temp[11 * kCols + 15];
+    const float c1 = out.temp[11 * kCols + 16];
+    const float c2 = out.temp[12 * kCols + 15];
+    const float c3 = out.temp[12 * kCols + 16];
     out.center_c = (c0 + c1 + c2 + c3) * 0.25f;
     return true;
 }
