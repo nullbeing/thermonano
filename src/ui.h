@@ -29,6 +29,7 @@ struct UiState {
     float fps = 0.0f;
     float frame_delta = 0.0f;
     DiffMode mode = DiffMode::DiffPlus;
+    int denoise_passes = 2;
     int palette = 0;
     bool freeze = false;
     bool auto_range = true;

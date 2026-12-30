@@ -57,9 +57,7 @@ void ImageEnhancer::process(const float in[kPixels], float out[kPixels],
         // Sobel-guided sharpening (for fast motion / comparison).
         for (int i = 0; i < kPixels; ++i) prev_raw_[i] = in[i];
         have_prev_ = true;
-        spatialDiff(in, med_);
-        bilateral(med_, tmp_);
-        edgeEnhance(tmp_, out);
+        applySpatial(in, out, true);
         return;
     }
 
@@ -91,12 +89,24 @@ void ImageEnhancer::process(const float in[kPixels], float out[kPixels],
         frame_delta = sum_diff / static_cast<float>(kPixels);
     }
 
-    if (mode_ == DiffMode::DiffPlus) {
-        spatialDiff(smooth_, med_);
-        bilateral(med_, tmp_);
-        edgeEnhance(tmp_, out);
+    applySpatial(smooth_, out, mode_ == DiffMode::DiffPlus);
+}
+
+void ImageEnhancer::applySpatial(const float src[kPixels], float dst[kPixels],
+                                 bool edge) {
+    spatialDiff(src, med_);
+    float* a = med_;
+    float* b = tmp_;
+    for (int pass = 0; pass < denoise_passes_; ++pass) {
+        bilateral(a, b);
+        float* t = a;
+        a = b;
+        b = t;
+    }
+    if (edge) {
+        edgeEnhance(a, dst);
     } else {
-        spatialDiff(smooth_, out);
+        for (int i = 0; i < kPixels; ++i) dst[i] = a[i];
     }
 }
 

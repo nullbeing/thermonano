@@ -120,7 +120,7 @@ ThermoUI::ThermoUI() {
 }
 
 const char* ThermoUI::paletteName(int index) {
-    static const char* const names[] = {"IRON", "INFERNO", "RAINBOW", "WHITE"};
+    static const char* const names[] = {"IRON", "WHITE", "RAINBOW", "INFERNO"};
     return names[(index % 4 + 4) % 4];
 }
 
@@ -179,35 +179,43 @@ void ThermoUI::buildTaps() {
 }
 
 void ThermoUI::buildPalettes() {
+    // 0: IRON / 铁红 — classic ironbow, deep red to orange/yellow/white.
     static const ColorStop iron[] = {
-        {0.00f, 0, 0, 0},     {0.12f, 30, 0, 50},   {0.28f, 95, 10, 80},
-        {0.45f, 165, 25, 55}, {0.62f, 225, 70, 10}, {0.80f, 255, 165, 0},
-        {0.92f, 255, 232, 90}, {1.00f, 255, 255, 235},
+        {0.00f, 0, 0, 0},       {0.15f, 35, 0, 0},
+        {0.32f, 105, 5, 0},     {0.50f, 180, 15, 0},
+        {0.67f, 240, 60, 0},    {0.82f, 255, 140, 0},
+        {0.92f, 255, 220, 40},  {1.00f, 255, 255, 230},
     };
-    static const ColorStop inferno[] = {
-        {0.00f, 0, 0, 4},     {0.14f, 40, 11, 84},  {0.30f, 101, 21, 110},
-        {0.46f, 159, 42, 99}, {0.62f, 212, 72, 66}, {0.78f, 245, 125, 21},
-        {0.90f, 250, 193, 39}, {1.00f, 252, 255, 164},
-    };
-    static const ColorStop rainbow[] = {
-        {0.00f, 0, 0, 90},    {0.16f, 0, 70, 255},  {0.34f, 0, 220, 230},
-        {0.52f, 0, 240, 80},  {0.68f, 255, 240, 0}, {0.84f, 255, 110, 0},
-        {1.00f, 255, 30, 20},
-    };
+    // 1: WHITE / 白热 — black through grey to pure white.
     static const ColorStop white[] = {
-        {0.00f, 0, 0, 0},     {0.55f, 140, 140, 140},
-        {0.86f, 238, 238, 230}, {1.00f, 255, 255, 245},
+        {0.00f, 0, 0, 0},       {0.18f, 28, 28, 32},
+        {0.40f, 92, 94, 100},   {0.62f, 155, 158, 162},
+        {0.82f, 218, 220, 218}, {1.00f, 255, 255, 250},
+    };
+    // 2: RAINBOW / 彩虹 — blue, cyan, green, yellow, red.
+    static const ColorStop rainbow[] = {
+        {0.00f, 0, 0, 80},      {0.14f, 0, 0, 255},
+        {0.30f, 0, 180, 255},   {0.46f, 0, 255, 120},
+        {0.62f, 180, 255, 0},   {0.78f, 255, 220, 0},
+        {0.90f, 255, 90, 0},    {1.00f, 255, 0, 0},
+    };
+    // 3: INFERNO / 熔岩 — black-purple-red-orange-yellow-white.
+    static const ColorStop inferno[] = {
+        {0.00f, 0, 0, 4},       {0.14f, 40, 11, 84},
+        {0.30f, 101, 21, 110},  {0.46f, 159, 42, 99},
+        {0.62f, 212, 72, 66},   {0.78f, 245, 125, 21},
+        {0.90f, 250, 193, 39},  {1.00f, 252, 255, 164},
     };
     for (int i = 0; i < 256; ++i) {
         const float t = static_cast<float>(i) / 255.0f;
         palette_lut_[0][i] =
             colorAt(iron, sizeof(iron) / sizeof(iron[0]), t);
         palette_lut_[1][i] =
-            colorAt(inferno, sizeof(inferno) / sizeof(inferno[0]), t);
+            colorAt(white, sizeof(white) / sizeof(white[0]), t);
         palette_lut_[2][i] =
             colorAt(rainbow, sizeof(rainbow) / sizeof(rainbow[0]), t);
         palette_lut_[3][i] =
-            colorAt(white, sizeof(white) / sizeof(white[0]), t);
+            colorAt(inferno, sizeof(inferno) / sizeof(inferno[0]), t);
     }
 }
 
@@ -361,9 +369,9 @@ void ThermoUI::drawHelp(Canvas& canvas, const UiState& s) const {
         for (int x = 0; x < kW; ++x) canvas.blendPixel(x, y, 0x0000, 0.62f);
     }
     const int x = 12;
-    const int y = 18;
+    const int y = 10;
     const int w = 296;
-    const int h = 134;
+    const int h = 150;
     canvas.fillRect(x, y, w, h, kPanelHi);
     canvas.hline(x, x + w - 1, y, kGridBright);
     canvas.hline(x, x + w - 1, y + h - 1, kGridBright);
@@ -386,22 +394,23 @@ void ThermoUI::drawHelp(Canvas& canvas, const UiState& s) const {
         {"D", "CYCLE DIFF FILTER"},
         {"N", "CYCLE THERMAL PALETTE"},
         {"A", "TOGGLE AUTO / HOLD RANGE"},
+        {"+ / -", "DENOISE PASSES  1 - 8"},
         {"X", "FLIP LEFT / RIGHT"},
         {"F", "FREEZE / UNFREEZE FRAME"},
         {"M", "TOGGLE FULLSCREEN VIEW"},
         {"ESC", "SHORT HELP / HOLD EXIT"},
     };
-    int baseline = y + 33;
+    int baseline = y + 32;
     for (const Row& row : rows) {
         drawText(canvas, font_bold9_, x + 12, baseline, row.key, kAmber);
         drawText(canvas, font_body_, x + 70, baseline, row.action, kText);
         baseline += 10;
     }
-    canvas.hline(x + 12, x + w - 13, y + 106, kGridDim);
-    drawText(canvas, font_small_, x + 12, y + 119,
+    canvas.hline(x + 12, x + w - 13, y + 115, kGridDim);
+    drawText(canvas, font_small_, x + 12, y + 126,
              "DIFF+ : TEMPORAL DIFF + MEDIAN + BILATERAL + SOBEL", kAccent,
              230);
-    drawText(canvas, font_small_, x + 12, y + 129,
+    drawText(canvas, font_small_, x + 12, y + 136,
              "DIFF : TEMP+MEDIAN  EDGE : BILATERAL+SOBEL  RAW : OFF", kDim);
     (void)s;
 }
@@ -465,6 +474,8 @@ void ThermoUI::render(Canvas& canvas, const UiState& s) {
                      s.freeze ? kAmber : kAccent);
             std::snprintf(buf, sizeof(buf), "FPS %.1f", s.fps);
             drawText(canvas, font_small_, 3, 112, buf, kDim);
+            std::snprintf(buf, sizeof(buf), "PASS %d", s.denoise_passes);
+            drawText(canvas, font_small_, 3, 126, buf, kAccent);
         } else {
             drawText(canvas, font_small_, 3, 58, "NO", kRed);
             drawText(canvas, font_small_, 3, 68, "SENSOR", kRed);
@@ -623,22 +634,23 @@ void ThermoUI::render(Canvas& canvas, const UiState& s) {
     }
     canvas.hline(194, 314, 96, kGridDim);
 
-    row(108, "FILTER", diffModeName(s.mode), kAccent);
-    row(118, "PALETTE", paletteName(s.palette), kText);
+    row(107, "FILTER", diffModeName(s.mode), kAccent);
+    row(117, "PALETTE", paletteName(s.palette), kText);
+    row(127, "PASS", std::to_string(s.denoise_passes).c_str(), kAccent);
     if (s.sensor_ready) {
         std::snprintf(buf, sizeof(buf), "TA %.1f°C  VDD %.2fV", s.ambient_c,
                       s.vdd);
-        drawText(canvas, font_small_, xl, 131, buf, kDim);
+        drawText(canvas, font_small_, xl, 137, buf, kDim);
         std::snprintf(buf, sizeof(buf), "FPS %.1f  dT %.2f°C", s.fps,
                       s.frame_delta);
-        drawText(canvas, font_small_, xl, 141, buf, kDim2);
+        drawText(canvas, font_small_, xl, 146, buf, kDim2);
     } else {
-        drawText(canvas, font_small_, xl, 131, "WAITING FOR I2C", kDim2);
+        drawText(canvas, font_small_, xl, 137, "WAITING FOR I2C", kDim2);
     }
 
     // Bottom hints.
     drawText(canvas, font_small_, 5, 165,
-             "H HELP  D FILTER  N PAL  A RANGE  F FREEZE  M FULL  ESC EXIT",
+             "H HELP  D FILTER  N PAL  -/+ PASS  A RNG  F FRZ  M FULL  ESC",
              kDim2);
 
     if (s.help) drawHelp(canvas, s);
