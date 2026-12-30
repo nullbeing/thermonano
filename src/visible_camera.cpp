@@ -416,7 +416,10 @@ struct VisibleCamera::Impl {
                 if (guard.valid()) processCompleted(request);
             }
         }
-        request->reuse(libcamera::Request::ReuseBuffers);
+        request->reuse();
+        if (buffer != nullptr && request->addBuffer(stream, buffer) < 0) {
+            return;
+        }
         if (streaming.load() && camera) {
             (void)camera->queueRequest(request);
         }
