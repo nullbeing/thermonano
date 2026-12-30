@@ -4,6 +4,7 @@
 #include "ui.h"
 
 #include <algorithm>
+#include <cerrno>
 #include <chrono>
 #include <cmath>
 #include <csignal>
@@ -18,6 +19,7 @@
 #include <string>
 #include <sys/ioctl.h>
 #include <sys/mman.h>
+#include <sys/stat.h>
 #include <thread>
 #include <unistd.h>
 #include <vector>
@@ -57,6 +59,72 @@ int readIntFile(const char* path, int fallback = -1) {
     close(fd);
     if (n <= 0) return fallback;
     return std::atoi(buf);
+}
+
+std::string configPath() {
+    const char* xdg = std::getenv("XDG_CONFIG_HOME");
+    const char* home = std::getenv("HOME");
+    std::string base;
+    if (xdg != nullptr && *xdg != '\0') {
+        base = xdg;
+    } else if (home != nullptr && *home != '\0') {
+        base = std::string(home) + "/.config";
+    } else {
+        return {};
+    }
+    return base + "/thermonano/config";
+}
+
+bool ensureParentDir(const std::string& path) {
+    const size_t slash = path.find_last_of('/');
+    if (slash == std::string::npos || slash == 0) return true;
+    const std::string dir = path.substr(0, slash);
+    for (size_t i = 1; i <= dir.size(); ++i) {
+        if (i != dir.size() && dir[i] != '/') continue;
+        const std::string sub = dir.substr(0, i);
+        if (mkdir(sub.c_str(), 0755) != 0 && errno != EEXIST) return false;
+    }
+    return true;
+}
+
+int loadSavedPalette(int fallback) {
+    const std::string path = configPath();
+    if (path.empty()) return fallback;
+    const int fd = open(path.c_str(), O_RDONLY | O_CLOEXEC);
+    if (fd < 0) return fallback;
+    char buf[128] = {0};
+    const ssize_t n = read(fd, buf, sizeof(buf) - 1);
+    close(fd);
+    if (n <= 0) return fallback;
+    const char* key = std::strstr(buf, "palette=");
+    if (key == nullptr) return fallback;
+    const int value = std::atoi(key + 8);
+    if (value < 0 || value >= tn::ThermoUI::paletteCount()) return fallback;
+    return value;
+}
+
+bool savePalette(int palette) {
+    const std::string path = configPath();
+    if (path.empty() || !ensureParentDir(path)) return false;
+    const std::string tmp = path + ".tmp";
+    char buf[64];
+    const int len =
+        std::snprintf(buf, sizeof(buf), "palette=%d\n", palette);
+    if (len <= 0 || len >= static_cast<int>(sizeof(buf))) return false;
+    const int fd = open(tmp.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC,
+                        0644);
+    if (fd < 0) return false;
+    const ssize_t n = write(fd, buf, static_cast<size_t>(len));
+    close(fd);
+    if (n != len) {
+        unlink(tmp.c_str());
+        return false;
+    }
+    if (rename(tmp.c_str(), path.c_str()) != 0) {
+        unlink(tmp.c_str());
+        return false;
+    }
+    return true;
 }
 
 bool openFramebuffer(Framebuffer& fb) {
@@ -320,6 +388,9 @@ int main(int argc, char* argv[]) {
     tn::MlxCamera camera;
     tn::ImageEnhancer enhancer;
     tn::UiState state;
+    state.palette = loadSavedPalette(0);
+    std::printf("thermonano: palette %d (%s)\n", state.palette,
+                tn::ThermoUI::paletteName(state.palette));
     tn::Canvas canvas(kW, kH);
     tn::ThermalFrame raw_frame;
 
@@ -383,6 +454,10 @@ int main(int argc, char* argv[]) {
                 } else if (ev.code == KEY_N || ev.code == KEY_C) {
                     state.palette =
                         (state.palette + 1) % tn::ThermoUI::paletteCount();
+                    if (!savePalette(state.palette)) {
+                        std::fprintf(stderr,
+                                     "thermonano: cannot save palette config\n");
+                    }
                 } else if (ev.code == KEY_A) {
                     state.auto_range = !state.auto_range;
                     range_snap = true;
