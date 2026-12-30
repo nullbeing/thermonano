@@ -91,7 +91,7 @@ void ImageEnhancer::process(const float in[kPixels], float out[kPixels],
         frame_delta = sum_diff / static_cast<float>(kPixels);
     }
 
-    if (mode_ == DiffMode::DiffPlus || mode_ == DiffMode::Fusion) {
+    if (mode_ == DiffMode::DiffPlus) {
         spatialDiff(smooth_, med_);
         bilateral(med_, tmp_);
         edgeEnhance(tmp_, out);

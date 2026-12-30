@@ -353,8 +353,8 @@ void printUsage() {
     std::printf(
         "thermonano - MLX90640 thermal camera for Cardputer Zero\n"
         "usage: thermonano [-k input_device] [-i i2c_device] [--address hex]\n"
-        "keys: H help, D mode (DIFF+/DIFF/EDGE/RAW/FUSION), N palette, "
-        "A range, F freeze, M fullscreen, P/Fn+P screenshot, "
+        "keys: H help, D filter (DIFF+/DIFF/EDGE/RAW), N palette, "
+        "A range, F freeze, M cycle (fusion/full), P/Fn+P screenshot, "
         "Esc help/back, hold Esc exit\n");
 }
 
@@ -514,10 +514,6 @@ int main(int argc, char* argv[]) {
                     state.mode = static_cast<tn::DiffMode>(next);
                     enhancer.setMode(state.mode);
                     range_snap = true;
-                    if (state.mode == tn::DiffMode::Fusion) {
-                        std::printf("thermonano: FUSION selected at %.2fs\n",
-                                    now);
-                    }
                 } else if (ev.code == KEY_N || ev.code == KEY_C) {
                     state.palette =
                         (state.palette + 1) % tn::ThermoUI::paletteCount();
@@ -525,7 +521,7 @@ int main(int argc, char* argv[]) {
                         std::fprintf(stderr,
                                      "thermonano: cannot save palette config\n");
                     }
-                } else if (state.mode == tn::DiffMode::Fusion &&
+                } else if (state.fusion && state.fullscreen &&
                            (ev.code == KEY_J || ev.code == KEY_L ||
                             ev.code == KEY_I || ev.code == KEY_K ||
                             ev.code == KEY_U || ev.code == KEY_O)) {
@@ -563,7 +559,19 @@ int main(int argc, char* argv[]) {
                         range_snap = true;
                     }
                 } else if (ev.code == KEY_M) {
-                    state.fullscreen = !state.fullscreen;
+                    // Cycle: normal -> fullscreen fusion -> fullscreen thermal
+                    // -> normal. One press opens the pre-warmed camera.
+                    if (!state.fullscreen) {
+                        state.fullscreen = true;
+                        state.fusion = true;
+                        std::printf("thermonano: FUSION selected at %.2fs\n",
+                                    now);
+                    } else if (state.fusion) {
+                        state.fusion = false;
+                    } else {
+                        state.fullscreen = false;
+                        state.fusion = false;
+                    }
                 } else if (ev.code == KEY_P || ev.code == KEY_F12 ||
                            ev.code == KEY_SYSRQ || ev.code == KEY_PRINT) {
                     screenshot_requested = true;
@@ -673,7 +681,7 @@ int main(int argc, char* argv[]) {
                 keepDisplayAlive(fb);
                 last_keepalive = now;
             }
-            const bool fusion_mode = (state.mode == tn::DiffMode::Fusion);
+            const bool fusion_mode = state.fusion && state.fullscreen;
             if (fusion_mode) {
                 const uint64_t seq = visible_camera.frameSequence();
                 if (seq != visible_seq) {

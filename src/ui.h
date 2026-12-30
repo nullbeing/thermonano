@@ -41,6 +41,7 @@ struct UiState {
     bool freeze = false;
     bool auto_range = true;
     bool fullscreen = false;
+    bool fusion = false;
     bool help = false;
     float range_lo = 15.0f;
     float range_hi = 30.0f;

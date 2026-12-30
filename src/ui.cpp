@@ -340,7 +340,7 @@ void ThermoUI::buildPalettes() {
 
 void ThermoUI::drawThermalView(Canvas& canvas, const UiState& s, int x, int y,
                                int w, int h, bool full) {
-    const bool fusion_mode = (s.mode == DiffMode::Fusion);
+    const bool fusion_mode = s.fusion;
     const auto& xt =
         fusion_mode
             ? (full ? x_taps_fusion_full_ : x_taps_fusion_normal_)
@@ -460,7 +460,7 @@ void ThermoUI::drawThermalView(Canvas& canvas, const UiState& s, int x, int y,
     // look crisp and smooth after bicubic upscaling), then palette map.
     const bool sharpen =
         (s.mode == DiffMode::DiffPlus || s.mode == DiffMode::Edge ||
-         s.mode == DiffMode::Fusion);
+         s.fusion);
     uint16_t* fb = canvas.data();
     const int stride = canvas.width();
     for (int py = 0; py < h; ++py) {
@@ -530,7 +530,7 @@ void ThermoUI::drawMarkers(Canvas& canvas, const UiState& s, int x, int y,
     canvas.blendLine(cx, cy + 2, cx, cy + 7, kWhite, 0.8f, 0.8f);
     canvas.blendPixel(cx, cy, kWhite, 0.95f);
 
-    const bool fusion_mode = (s.mode == DiffMode::Fusion);
+    const bool fusion_mode = s.fusion;
     auto mapX = [&](int col) {
         float p_norm = (static_cast<float>(col) + 0.5f) / kCols;
         if (fusion_mode) {
@@ -629,17 +629,17 @@ void ThermoUI::drawHelp(Canvas& canvas, const UiState& s) const {
     };
     static const Row base_rows[] = {
         {"H", "TOGGLE HELP"},
-        {"D", "CYCLE DISPLAY MODE"},
+        {"D", "CYCLE FILTER MODE"},
         {"N", "CYCLE THERMAL PALETTE"},
         {"A", "TOGGLE AUTO / HOLD RANGE"},
         {"X", "FLIP LEFT / RIGHT"},
         {"F", "FREEZE / UNFREEZE FRAME"},
-        {"M", "TOGGLE FULLSCREEN VIEW"},
+        {"M", "CYCLE FUSION / FULL VIEW"},
         {"P", "TAKE SCREENSHOT  (FN+P)"},
         {"ESC", "SHORT HELP / HOLD EXIT"},
     };
     static const Row align_row = {"IJKL U/O", "FUSION NUDGE / ZOOM"};
-    const bool fusion_mode = (s.mode == DiffMode::Fusion);
+    const bool fusion_mode = s.fusion;
     const int row_count =
         static_cast<int>(sizeof(base_rows) / sizeof(base_rows[0])) +
         (fusion_mode ? 1 : 0);
@@ -762,7 +762,7 @@ void ThermoUI::render(Canvas& canvas, const UiState& s) {
                      s.freeze ? kAmber : kAccent);
             std::snprintf(buf, sizeof(buf), "FPS %.1f", s.fps);
             drawText(canvas, font_small_, 3, 112, buf, kDim);
-            if (s.mode == DiffMode::Fusion) {
+            if (s.fusion) {
                 const char* cam = s.visible_ready
                                       ? "CAM OK"
                                       : (s.visible_error ? "CAM OFF"
@@ -778,7 +778,8 @@ void ThermoUI::render(Canvas& canvas, const UiState& s) {
         }
 
         // Right HUD column.
-        drawText(canvas, font_bold9_, 275, 15, diffModeName(s.mode), kAccent);
+        drawText(canvas, font_bold9_, 275, 15,
+                 s.fusion ? "FUSION" : diffModeName(s.mode), kAccent);
         drawText(canvas, font_small_, 275, 26, paletteName(s.palette), kDim);
         drawTextRight(canvas, font_small_, 309, 37, "HI", kAmber);
         drawTextRight(canvas, font_small_, 309, 149, "LO", kAccent);
@@ -793,7 +794,7 @@ void ThermoUI::render(Canvas& canvas, const UiState& s) {
             canvas.pixel(312, yy, c);
             canvas.pixel(313, yy, c);
         }
-        drawText(canvas, font_small_, 275, 161, "M FULL", kDim2);
+        drawText(canvas, font_small_, 275, 161, "M VIEW", kDim2);
         if (s.help) drawHelp(canvas, s);
         return;
     }
@@ -859,7 +860,7 @@ void ThermoUI::render(Canvas& canvas, const UiState& s) {
     if (!s.sensor_ready) {
         drawNoSensor(canvas, s);
         drawText(canvas, font_small_, 5, 165,
-                 "H HELP  D MODE  N PAL  A RNG  F FRZ  P SNAP  M FULL  ESC",
+                 "H HELP  D MODE  N PAL  A RNG  F FRZ  P SNAP  M VIEW  ESC",
                  kDim2);
         if (s.help) drawHelp(canvas, s);
         return;
@@ -900,8 +901,8 @@ void ThermoUI::render(Canvas& canvas, const UiState& s) {
     const int xr = 314;
     drawText(canvas, font_body_, xl, 31, "THERMAL", kAccent);
     const bool cam_pending =
-        s.mode == DiffMode::Fusion && s.sensor_ready && !s.freeze &&
-        s.full_ready && !s.visible_ready;
+        s.fusion && s.sensor_ready && !s.freeze && s.full_ready &&
+        !s.visible_ready;
     const char* live = !s.sensor_ready
                            ? "NO SENSOR"
                            : (s.freeze ? "FROZEN"
@@ -962,7 +963,7 @@ void ThermoUI::render(Canvas& canvas, const UiState& s) {
 
     // Bottom hints.
     drawText(canvas, font_small_, 5, 165,
-             "H HELP  D MODE  N PAL  A RNG  F FRZ  P SNAP  M FULL  ESC",
+             "H HELP  D MODE  N PAL  A RNG  F FRZ  P SNAP  M VIEW  ESC",
              kDim2);
 
     if (s.help) drawHelp(canvas, s);
